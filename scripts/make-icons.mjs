@@ -27,14 +27,14 @@ const inTri = (p, a, b, c) => {
 
 function icon(size, scale) {
   // scale < 1 : réduit le dessin (zone de sécurité "maskable")
-  // Drapo la Rényon (drapeau culturel, MLK 1984) : bleu / vert / noir en bandes, volcan rouge et soleil jaune
-  const blue = [30, 130, 215], green = [30, 150, 70], black = [20, 20, 24], red = [214, 40, 32], sun = [255, 205, 40];
+  // Drapo la Rényon (drapeau culturel, MLK 1984) : bleu / vert / noir en bandes, triangle rouge et soleil jaune
+  const blue = [50, 190, 255], green = [50, 150, 50], black = [0, 0, 0], red = [255, 60, 0], sun = [255, 255, 0];
   const white = [255, 255, 255], fold = [190, 205, 220], shadow = [10, 25, 60];
   const T = (x, y) => [0.5 + (x - 0.5) * scale, 0.5 + (y - 0.5) * scale];
   const A = T(0.24, 0.6), B = T(0.76, 0.4), C = T(0.52, 0.81), D = T(0.47, 0.64);
   const off = [0.013 * scale, 0.016 * scale];
   const sh = (p) => [p[0] - off[0], p[1] - off[1]];
-  const V1 = T(0.1, 1), V2 = T(0.5, 0.42), V3 = T(0.9, 1), SUN = T(0.5, 0.22), SR = 0.1 * scale;
+  const V1 = T(0, 1.02), V2 = T(0.23, -0.02), V3 = T(0.46, 1.02), SUN = T(0.39, 0.27), SR = 0.165 * scale;
   const pick = (p) => {
     if (inTri(p, A, D, C)) return fold;
     if (inTri(p, A, B, C)) return white;
