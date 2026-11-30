@@ -1,4 +1,4 @@
-// Génère les icônes PNG de la PWA sans dépendance (avion en papier sur le drapeau tricolore, La Réunion étant française).
+// Génère les icônes PNG de la PWA sans dépendance (avion en papier sur le drapeau Lo Mahavéli, drapeau local de La Réunion).
 import { deflateSync } from "node:zlib";
 import { writeFile, mkdir } from "node:fs/promises";
 
@@ -27,18 +27,25 @@ const inTri = (p, a, b, c) => {
 
 function icon(size, scale) {
   // scale < 1 : réduit le dessin (zone de sécurité "maskable")
-  // Drapeau (La Réunion, département français) : 3 bandes verticales bleu-blanc-rouge, avion en papier au centre
-  const blue = [0, 38, 154], wht = [255, 255, 255], red = [237, 41, 57];
-  const white = [255, 255, 255], fold = [190, 205, 220], shadow = [10, 20, 60];
+  // Drapeau Lo Mahavéli (drapeau local de La Réunion) : ciel bleu, rayons dorés, volcan rouge, terre verte
+  const sky = [58, 160, 224], ray = [255, 205, 40], lava = [214, 40, 32], land = [30, 140, 70];
+  const white = [255, 255, 255], fold = [190, 205, 220], shadow = [10, 25, 60];
   const T = (x, y) => [0.5 + (x - 0.5) * scale, 0.5 + (y - 0.5) * scale];
   const A = T(0.24, 0.6), B = T(0.76, 0.4), C = T(0.52, 0.81), D = T(0.47, 0.64);
   const off = [0.013 * scale, 0.016 * scale];
   const sh = (p) => [p[0] - off[0], p[1] - off[1]];
+  const S = T(0.5, 0.62), V1 = T(0.04, 0.96), V3 = T(0.96, 0.96), groundY = T(0, 0.9)[1];
   const pick = (p) => {
     if (inTri(p, A, D, C)) return fold;
     if (inTri(p, A, B, C)) return white;
     if (inTri(sh(p), A, B, C)) return shadow;
-    return p[0] < 1 / 3 ? blue : p[0] < 2 / 3 ? wht : red;
+    if (p[1] > groundY) return land;
+    if (inTri(p, V1, T(0.5, 0.5), V3)) return lava;
+    if (p[1] < S[1]) {
+      const ang = Math.atan2(S[1] - p[1], p[0] - S[0]); // 0..π
+      if (Math.floor(ang / (Math.PI / 10)) % 2 === 0) return ray;
+    }
+    return sky;
   };
   const raw = Buffer.alloc(size * (size * 4 + 1));
   const SS = 3;
