@@ -1,4 +1,4 @@
-// Génère les icônes PNG de la PWA sans dépendance (avion en papier au-dessus du volcan de La Réunion).
+// Génère les icônes PNG de la PWA sans dépendance (avion en papier sur le drapeau tricolore, La Réunion étant française).
 import { deflateSync } from "node:zlib";
 import { writeFile, mkdir } from "node:fs/promises";
 
@@ -27,23 +27,18 @@ const inTri = (p, a, b, c) => {
 
 function icon(size, scale) {
   // scale < 1 : réduit le dessin (zone de sécurité "maskable")
-  // La Réunion : ciel, océan, volcan (Piton de la Fournaise) avec coulée de lave, avion en papier blanc
-  const sky = [70, 160, 220], sea = [10, 90, 160], rock = [52, 48, 58], lava = [255, 120, 30];
-  const white = [255, 255, 255], fold = [200, 215, 225], shadow = [10, 30, 60];
+  // Drapeau (La Réunion, département français) : 3 bandes verticales bleu-blanc-rouge, avion en papier au centre
+  const blue = [0, 38, 154], wht = [255, 255, 255], red = [237, 41, 57];
+  const white = [255, 255, 255], fold = [190, 205, 220], shadow = [10, 20, 60];
   const T = (x, y) => [0.5 + (x - 0.5) * scale, 0.5 + (y - 0.5) * scale];
-  const A = T(0.2, 0.36), B = T(0.8, 0.16), C = T(0.5, 0.52), D = T(0.45, 0.38);
+  const A = T(0.24, 0.6), B = T(0.76, 0.4), C = T(0.52, 0.81), D = T(0.47, 0.64);
   const off = [0.013 * scale, 0.016 * scale];
   const sh = (p) => [p[0] - off[0], p[1] - off[1]];
-  const V1 = T(0.12, 0.84), V2 = T(0.5, 0.52), V3 = T(0.88, 0.84);
-  const L1 = T(0.43, 0.6), L2 = T(0.5, 0.52), L3 = T(0.57, 0.6);
-  const seaTop = T(0, 0.8)[1];
   const pick = (p) => {
     if (inTri(p, A, D, C)) return fold;
     if (inTri(p, A, B, C)) return white;
     if (inTri(sh(p), A, B, C)) return shadow;
-    if (inTri(p, L1, L2, L3)) return lava;
-    if (inTri(p, V1, V2, V3)) return rock;
-    return p[1] > seaTop ? sea : sky;
+    return p[0] < 1 / 3 ? blue : p[0] < 2 / 3 ? wht : red;
   };
   const raw = Buffer.alloc(size * (size * 4 + 1));
   const SS = 3;
