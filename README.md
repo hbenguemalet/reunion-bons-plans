@@ -28,3 +28,11 @@ node scripts/serve.mjs          # http://localhost:8080
 ## À savoir
 
 Les prix sont des **prix en cache** (recherches récentes d'utilisateurs Aviasales), pas des tarifs temps réel : certaines dates lointaines peuvent avoir peu d'offres. Toujours revérifier via le bouton « Voir ce vol ».
+
+## Pourquoi ces fonctionnalités
+Version « La Réunion » du site de vols (même base que `cameroun-bons-plans`), pensée pour un voyage en amoureux : peu de choix, vite lisibles.
+- **Villes de départ + mois, prix le plus bas par mois** : l'essentiel d'abord ; les options (aller simple, séjour, escales, prix max) sont cachées derrière « Plus de choix ».
+- **Filtres dates/prix/compagnie et boutons de réservation (Google Flights, Aviasales, Skyscanner, Kayak)** : comparer sans retaper la recherche ; le bouton principal ouvre le vol exact.
+- **Prix indicatifs (cache Aviasales)** + bouton « prix actuel » : transparence sur la fraîcheur des prix.
+- **Logo drapeau réunionnais + avion** : identité propre au site, distincte du site Cameroun.
+- **PWA Android, refresh toutes les 4 h par GitHub Actions** : utilisable au quotidien sur téléphone, sans serveur.
