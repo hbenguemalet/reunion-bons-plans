@@ -92,7 +92,10 @@ export async function collect({ token, marker = "", fetchFn = fetch, now = new D
   for (const o of fr) for (const d of re) {
     // 1. aller-retour : mois de départ × mois de retour (retour ≥ départ)
     for (const dm of win.depMonths) for (const rm of win.retMonths) {
-      if (rm < dm) continue;
+      // l'API refuse un écart > 30 jours entre le dernier départ et le premier retour possibles :
+      // seulement « même mois » ou « mois suivant »
+      const gap = (+rm.slice(0, 4) - +dm.slice(0, 4)) * 12 + (+rm.slice(5, 7) - +dm.slice(5, 7));
+      if (gap < 0 || gap > 1) continue;
       for (const market of ["fr", ""]) {
         jobs.push({
           src: "v3-ar", label: `A/R ${o}-${d} ${dm}→${rm}${market ? " fr" : ""}`,
@@ -128,24 +131,33 @@ export async function collect({ token, marker = "", fetchFn = fetch, now = new D
           dur: null, durBack: null, av: null,
         })),
       });
-    // 4. derniers prix trouvés (aller-retour, aller simple aller, aller simple retour)
-    for (const [type, dir] of [["AR", "out"], ["AS", "out"], ["AS", "back"]]) {
+    // 4. derniers prix trouvés, MOIS PAR MOIS (period_type=year renvoie surtout des dates proches)
+    const latestMap = (type, dir) => (rows) => rows.map((r) => ({
+      type, dir, fr: o, fra: null, re: d, rea: null, dep: r.depart_date, ret: type === "AR" ? r.return_date : null,
+      price: r.value, air: null,
+      stops: typeof r.number_of_changes === "number" ? r.number_of_changes : null,
+      stopsBack: type === "AR" && typeof r.number_of_changes === "number" ? r.number_of_changes : null,
+      dur: null, durBack: null, av: null,
+    }));
+    for (const [type, dir, months] of [["AR", "out", win.depMonths], ["AS", "out", win.depMonths], ["AS", "back", win.retMonths]]) {
       const back = dir === "back";
-      jobs.push({
-        src: "v2-latest", label: `récents ${type} ${back ? d + "-" + o : o + "-" + d}`, path: "/v2/prices/latest",
-        params: {
-          origin: back ? d : o, destination: back ? o : d, currency: "eur", period_type: "year",
-          one_way: String(type === "AS"), page: "1", limit: "1000", sorting: "price", show_to_affiliates: "true",
-        },
-        map: (rows) => rows.map((r) => ({
-          type, dir, fr: o, fra: null, re: d, rea: null, dep: r.depart_date, ret: type === "AR" ? r.return_date : null,
-          price: r.value, air: null,
-          stops: typeof r.number_of_changes === "number" ? r.number_of_changes : null,
-          stopsBack: type === "AR" && typeof r.number_of_changes === "number" ? r.number_of_changes : null,
-          dur: null, durBack: null, av: null,
-        })),
-      });
+      for (const m of months)
+        jobs.push({
+          src: "v2-latest", label: `récents ${type} ${back ? d + "-" + o : o + "-" + d} ${m}`, path: "/v2/prices/latest",
+          params: {
+            origin: back ? d : o, destination: back ? o : d, currency: "eur", period_type: "month", beginning_of_period: `${m}-01`,
+            one_way: String(type === "AS"), page: "1", limit: "1000", sorting: "price", show_to_affiliates: "true",
+          },
+          map: latestMap(type, dir),
+        });
     }
+    // 5. matrice du mois : prix par jour de départ pour un séjour d'environ 4 semaines
+    for (const m of win.depMonths)
+      jobs.push({
+        src: "v2-matrix", label: `matrice ${o}-${d} ${m}`, path: "/v2/prices/month-matrix",
+        params: { origin: o, destination: d, month: `${m}-01`, currency: "eur", show_to_affiliates: "true", trip_duration: "4" },
+        map: latestMap("AR", "out"),
+      });
   }
 
   log(`${jobs.length} requêtes — voyage ${win.year} : départ entre ${win.wide.from} et ${win.wide.to}, ${win.minNights} à ${win.maxNights} nuits`);
