@@ -1,11 +1,13 @@
-# Vols pas chers France → La Réunion
+# Un mois à La Réunion — vols pas chers
 
-Site statique (même principe que le site Cameroun) qui liste les meilleurs prix de vols depuis la France vers **Saint-Denis (RUN)** et **Saint-Pierre (ZSE)**, jusqu'à **18 mois à l'avance**, classés par prix, avec :
+Site statique centré sur **un seul voyage** : environ **30 jours sur place en juillet-août**, depuis la France vers **Saint-Denis (RUN)** ou **Saint-Pierre (ZSE)**. L'été visé est choisi tout seul (le prochain été qui n'a pas commencé).
 
-- un choix simple : ville de départ + mois (chaque mois affiche son prix le plus bas) ;
-- des options cachées derrière « Plus de choix » : aller-retour / aller simple, séjour, escales, prix max ;
-- une appli installable sur Android (PWA) ;
-- des données rafraîchies **toutes les 4 heures** par GitHub Actions, puis déployées sur GitHub Pages.
+- **Le meilleur plan trouvé** en haut de page, avec le prix par personne et le total pour le nombre de voyageurs (2 par défaut).
+- **Calendrier des prix** : pour chaque jour de départ, le prix le plus bas pour la durée choisie (vert = moins cher). Un appui sur un jour filtre la liste.
+- **Aller-retour** ou **2 allers simples combinés** (un billet pour l'aller, un autre pour le retour, parfois moins cher en plein été).
+- **Comparaison sur 12 sites** pour chaque option, mêmes dates et même nombre de voyageurs : Google Flights, Skyscanner, Kayak, Momondo, Aviasales, Opodo, eDreams, Expedia, plus Air Austral, Corsair, French Bee et Air France (dates à ressaisir sur ces 4).
+- Réglages toujours visibles : ville de départ, voyageurs, durée (30 j pile / ≈ 30 j / souple), période (juillet-août ou élargie de mi-juin à fin septembre), arrivée, vols directs.
+- Données rafraîchies **toutes les 4 heures** par GitHub Actions, puis déployées sur GitHub Pages.
 
 ## Mise en route
 
@@ -23,16 +25,23 @@ node scripts/serve.mjs          # http://localhost:8080
 
 ## Personnaliser
 
-`scripts/config.mjs` : villes de départ, destinations, horizon (`MONTHS_AHEAD`), noms de compagnies.
+`scripts/config.mjs` : villes de départ, destinations, durée visée (`TRIP_NIGHTS`) et fenêtre de dates (`tripWindow`).
 
-## À savoir
+## Sources de prix
 
-Les prix sont des **prix en cache** (recherches récentes d'utilisateurs Aviasales), pas des tarifs temps réel : certaines dates lointaines peuvent avoir peu d'offres. Toujours revérifier via le bouton « Voir ce vol ».
+Le collecteur (`scripts/fetch-deals.mjs`) croise 4 sources de l'API Travelpayouts/Aviasales, uniquement sur la fenêtre de l'été :
 
-## Pourquoi ces fonctionnalités
-Version « La Réunion » du site de vols (même base que `cameroun-bons-plans`), pensée pour un voyage en amoureux : peu de choix, vite lisibles.
-- **Villes de départ + mois, prix le plus bas par mois** : l'essentiel d'abord ; les options (aller simple, séjour, escales, prix max) sont cachées derrière « Plus de choix ».
-- **Filtres dates/prix/compagnie et boutons de réservation (Google Flights, Aviasales, Skyscanner, Kayak)** : comparer sans retaper la recherche ; le bouton principal ouvre le vol exact.
-- **Prix indicatifs (cache Aviasales)** + bouton « prix actuel » : transparence sur la fraîcheur des prix.
-- **Logo drapeau réunionnais + avion** : identité propre au site, distincte du site Cameroun.
-- **PWA Android, refresh toutes les 4 h par GitHub Actions** : utilisable au quotidien sur téléphone, sans serveur.
+1. `v3/prices_for_dates` aller-retour, mois de départ × mois de retour, avec et sans le marché « fr » ;
+2. `v3/prices_for_dates` allers simples dans les deux sens (pour les combinaisons) ;
+3. `v1/prices/calendar` : séjour de 30 jours pile, prix par jour de départ ;
+4. `v2/prices/latest` : derniers prix trouvés.
+
+Le journal du workflow affiche le nombre d'offres brutes et gardées par source. Ce sont des **prix en cache** (recherches récentes d'utilisateurs Aviasales), pas des tarifs en direct : toujours revérifier sur le site de réservation.
+
+## Pourquoi ces choix
+- **Un seul voyage (≈ 30 j, juillet-août)** : c'est le voyage voulu ; tout le reste a été retiré pour aller droit au but.
+- **Calendrier des prix** : en été, le jour de départ change le prix de plusieurs centaines d'euros ; le voir d'un coup d'œil vaut mieux qu'une liste.
+- **2 allers simples** : en haute saison, combiner deux compagnies (ex. aller Corsair, retour French Bee) est souvent moins cher ; l'avertissement rappelle le risque de deux billets séparés.
+- **12 sites** : le cache Aviasales ne voit pas tout ; chaque option s'ouvre en un geste sur les autres comparateurs et chez les compagnies qui desservent La Réunion en direct.
+- **Total pour 2** : voyage en amoureux, le budget réel est le prix × 2.
+- **Prix « repérés »** avec leur âge : transparence sur la fraîcheur des prix.

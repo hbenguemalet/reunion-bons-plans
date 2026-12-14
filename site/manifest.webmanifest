@@ -1,7 +1,7 @@
 {
-  "name": "Vols pas chers vers La Réunion",
-  "short_name": "Vols Réunion",
-  "description": "Les meilleurs prix de vols de France vers Saint-Denis et Saint-Pierre, classés par prix.",
+  "name": "Un mois à La Réunion",
+  "short_name": "Réunion 30 j",
+  "description": "Les vols les moins chers de France vers La Réunion pour un séjour d'environ 30 jours en juillet-août.",
   "lang": "fr",
   "start_url": "./",
   "scope": "./",

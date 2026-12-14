@@ -1,43 +1,54 @@
 // Génère des données FICTIVES pour développer l'interface sans token.
 // Le fichier produit contient meta.demo = true : le site affiche un bandeau d'avertissement.
 import { writeFile, mkdir } from "node:fs/promises";
-import { ORIGINS, DESTINATIONS, MONTHS_AHEAD, AIRLINES, addMonths, ym } from "./config.mjs";
+import { ORIGINS, DESTINATIONS, AIRLINES, tripWindow } from "./config.mjs";
 
 let seed = 42;
 const rnd = () => ((seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296);
 const pick = (a) => a[Math.floor(rnd() * a.length)];
-
-const now = new Date();
-const airlines = ["AF", "SS", "SN", "ET", "TK", "AT", "KL", "QR", "TP"];
-const deals = [];
 const pad = (n) => String(n).padStart(2, "0");
+const iso = (t) => { const x = new Date(t); return `${x.getUTCFullYear()}-${pad(x.getUTCMonth() + 1)}-${pad(x.getUTCDate())}`; };
+const hour = () => `T${pad(6 + Math.floor(rnd() * 16))}:${pick(["00", "15", "30", "45"])}`;
 
-for (const o of Object.keys(ORIGINS)) {
-  for (const d of Object.keys(DESTINATIONS)) {
-    for (let m = 0; m <= MONTHS_AHEAD; m++) {
-      const first = addMonths(now, m);
-      const month = first.getUTCMonth() + 1;
-      // saisonnalité : juillet-août / décembre chers, janvier-mars et sept-nov moins chers
-      const season = [1.1, 0.8, 0.82, 0.9, 0.95, 1.0, 1.5, 1.55, 0.85, 0.82, 0.88, 1.35][month - 1];
-      for (let k = 0; k < 14; k++) {
-        const day = 1 + Math.floor(rnd() * 27);
-        const dep = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), day));
-        if (dep < now) continue;
-        const oneWay = rnd() < 0.3;
-        const nights = oneWay ? null : pick([7, 10, 14, 15, 21, 28, 30, 45]);
-        const ret = oneWay ? null : new Date(dep.getTime() + nights * 86400000);
-        const stops = rnd() < 0.25 ? 0 : rnd() < 0.7 ? 1 : 2;
-        const base = (oneWay ? 230 : 430) * season * (0.8 + rnd() * 0.6) * (stops === 0 ? 1.15 : 1) * (o === "PAR" ? 0.92 : 1.08);
-        const dd = (x) => `${x.getUTCFullYear()}-${pad(x.getUTCMonth() + 1)}-${pad(x.getUTCDate())}`;
-        const depT = `${dd(dep)}T${pad(6 + Math.floor(rnd() * 16))}:${pick(["00", "15", "30", "45"])}`;
-        const retT = ret ? `${dd(ret)}T${pad(6 + Math.floor(rnd() * 16))}:${pick(["00", "15", "30", "45"])}` : null;
+const win = tripWindow();
+const t0 = Date.parse(win.wide.from), t1 = Date.parse(win.wide.to);
+const DAY = 86400000;
+// haute saison : plus cher au milieu de juillet, moins cher fin juin et fin août
+const season = (t) => { const k = (t - Date.parse(`${win.year}-07-18`)) / (40 * DAY); return 1.25 - 0.35 * Math.min(1, k * k); };
+const directs = ["SS", "BF", "UU", "AF"], viaHub = ["TK", "EK", "ET", "QR", "UU", "AF"];
+
+const deals = [];
+for (const fr of Object.keys(ORIGINS)) {
+  const paris = fr === "PAR";
+  for (const re of Object.keys(DESTINATIONS)) {
+    const k = re === "ZSE" ? 1.12 : 1;
+    const n = paris ? 70 : 22;
+    for (let i = 0; i < n; i++) {
+      const dep = t0 + Math.floor(rnd() * ((t1 - t0) / DAY - 25)) * DAY;
+      const nights = rnd() < 0.55 ? 27 + Math.floor(rnd() * 7) : pick([21, 24, 25, 35, 36, 40]);
+      const ret = dep + nights * DAY;
+      const stops = paris && re === "RUN" && rnd() < 0.55 ? 0 : rnd() < 0.8 ? 1 : 2;
+      const air = stops === 0 ? pick(directs) : pick(viaHub);
+      const price = 820 * season(dep) * k * (0.82 + rnd() * 0.4) * (stops === 0 ? 1.08 : 1) * (paris ? 1 : 1.12);
+      deals.push({
+        type: "AR", dir: "out", fr, fra: paris ? pick(["CDG", "ORY"]) : null, re, rea: null,
+        dep: iso(dep) + hour(), ret: iso(ret) + hour(), nights, price: Math.round(price * 100) / 100,
+        air, stops, stopsBack: stops, dur: 660 + stops * 260 + Math.floor(rnd() * 120), durBack: 680 + stops * 260,
+        av: rnd() < 0.6 ? "https://www.aviasales.com/search/demo" : null, src: "demo",
+      });
+    }
+    for (const dir of ["out", "back"]) {
+      for (let i = 0; i < (paris ? 40 : 10); i++) {
+        const dep = t0 + Math.floor(rnd() * ((t1 - t0) / DAY)) * DAY;
+        const stops = paris && re === "RUN" && rnd() < 0.6 ? 0 : 1;
+        const air = stops === 0 ? pick(directs) : pick(viaHub);
+        // l'aller est cher début juillet, le retour cher fin août : on décale la saison
+        const s = season(dir === "out" ? dep : dep - 30 * DAY);
+        const price = 430 * s * k * (0.7 + rnd() * 0.45) * (paris ? 1 : 1.15);
         deals.push({
-          o, d, dep: depT, ret: retT, nights,
-          price: Math.round(base * 100) / 100,
-          air: pick(airlines), stops, stopsBack: oneWay ? null : stops,
-          dur: 400 + stops * 240 + Math.floor(rnd() * 200), durBack: oneWay ? null : 420 + stops * 240,
-          type: oneWay ? "AS" : "AR",
-          av: null,
+          type: "AS", dir, fr, fra: null, re, rea: null, dep: iso(dep) + hour(), ret: null, nights: null,
+          price: Math.round(price * 100) / 100, air, stops, stopsBack: null, dur: 650 + stops * 250, durBack: null,
+          av: rnd() < 0.5 ? "https://www.aviasales.com/search/demo" : null, src: "demo",
         });
       }
     }
@@ -49,8 +60,8 @@ await mkdir("site/data", { recursive: true });
 await writeFile(
   "site/data/deals.json",
   JSON.stringify({
-    meta: { generatedAt: new Date().toISOString(), demo: true, source: "DONNÉES FICTIVES", horizonMonths: MONTHS_AHEAD, origins: ORIGINS, destinations: DESTINATIONS, airlines: AIRLINES },
+    meta: { generatedAt: new Date(Date.now() - 2 * 3600000).toISOString(), demo: true, source: "DONNÉES FICTIVES", trip: win, origins: ORIGINS, destinations: DESTINATIONS, airlines: AIRLINES },
     deals,
   })
 );
-console.log(`Démo : ${deals.length} offres fictives.`);
+console.log(`Démo : ${deals.length} offres fictives (été ${win.year}).`);
