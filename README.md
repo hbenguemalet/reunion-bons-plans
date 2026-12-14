@@ -5,6 +5,7 @@ Site statique centré sur **un seul voyage** : environ **30 jours sur place en j
 - **Le meilleur plan trouvé** en haut de page, avec le prix par personne et le total pour le nombre de voyageurs (2 par défaut).
 - **Calendrier des prix** : pour chaque jour de départ, le prix le plus bas pour la durée choisie (vert = moins cher). Un appui sur un jour filtre la liste.
 - **Aller-retour** ou **2 allers simples combinés** (un billet pour l'aller, un autre pour le retour, parfois moins cher en plein été).
+- **Prix du jour sur 12 sites pour n'importe quel jour** : toucher un jour du calendrier (même sans prix repéré) ouvre les 12 sites à ces dates, retour à 30 jours (réglable).
 - **Comparaison sur 12 sites** pour chaque option, mêmes dates et même nombre de voyageurs : Google Flights, Skyscanner, Kayak, Momondo, Aviasales, Opodo, eDreams, Expedia, plus Air Austral, Corsair, French Bee et Air France (dates à ressaisir sur ces 4).
 - Réglages toujours visibles : ville de départ, voyageurs, durée (30 j pile / ≈ 30 j / souple), période (juillet-août ou élargie de mi-juin à fin septembre), arrivée, vols directs.
 - Données rafraîchies **toutes les 4 heures** par GitHub Actions, puis déployées sur GitHub Pages.
