@@ -72,10 +72,11 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
   $("f-origin").innerHTML = `<option value="">Toute la France</option>` + origins.map((o) => `<option value="${o}">${esc(frName(o))}</option>`).join("");
 
   // ---------- préférences ----------
-  const DEFAULTS = { origin: "", pax: 2, stay: "27-33", win: "core", dest: "", direct: false, sort: "price", tab: "AR", date: "" };
+  const DEFAULTS = { origin: "", pax: 2, n: trip.nights || 30, stay: "27-33", win: "core", dest: "", direct: false, sort: "price", tab: "AR", date: "" };
   let P = { ...DEFAULTS };
   try { Object.assign(P, JSON.parse(store.get("prefs-reunion-30j") || "{}")); } catch { /* ignoré */ }
   if (P.origin && !origins.includes(P.origin)) P.origin = "";
+  P.n = Math.min(60, Math.max(7, +P.n || DEFAULTS.n));
   P.date = ""; // le jour choisi ne se garde pas d'une visite à l'autre
   const save = () => store.set("prefs-reunion-30j", JSON.stringify({ ...P, date: "" }));
 
@@ -234,7 +235,8 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
       Object.assign(P, keep);
       const relax = nRelax && (P.stay !== "21-40" || P.win !== "wide" || P.direct || P.dest)
         ? `<button type="button" class="btn" id="relax">Voir les ${plural(nRelax, "option")} en assouplissant les réglages</button>` : "";
-      $("hero").innerHTML = `<div class="panel empty"><p><b>Aucun prix repéré</b> pour ces réglages.</p>${relax}<p class="hint">Essayez ${[P.direct && "de décocher « Vols directs »", P.dest && "« Peu importe » pour l'arrivée", P.origin && "« Toute la France »", P.stay !== "21-40" && "la durée « Souple »", P.win !== "wide" && "la période « Élargie »"].filter(Boolean).join(", ") || "de revenir plus tard : les prix se remplissent au fil des recherches des voyageurs"}.</p></div>`;
+      $("hero").innerHTML = `<div class="panel empty"><p><b>Aucun prix repéré</b> pour ces réglages : peu de voyageurs ont déjà cherché ces dates.</p>
+        <button type="button" class="btn" id="go-live">Voir les prix du jour sur 12 sites ↓</button>${relax.replace('class="btn"', 'class="btn ghost"')}<p class="hint">Essayez ${[P.direct && "de décocher « Vols directs »", P.dest && "« Peu importe » pour l'arrivée", P.origin && "« Toute la France »", P.stay !== "21-40" && "la durée « Souple »", P.win !== "wide" && "la période « Élargie »"].filter(Boolean).join(", ") || "de revenir plus tard : les prix se remplissent au fil des recherches des voyageurs"}.</p></div>`;
       return;
     }
     const useCombo = bC && (!bR || bC.price < bR.price);
@@ -268,8 +270,8 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
         const ds = `${m}-${String(dd).padStart(2, "0")}`;
         const p = best[ds];
         if (ds < w.from || ds > lastDep) { cells.push({ html: `<span class="c off">${dd}</span>`, ok: false }); continue; }
-        cells.push({ ok: true, html: `<button type="button" class="c lv${lvl(p)}${P.date === ds ? " on" : ""}${p === min ? " min" : ""}" data-d="${ds}" ${p == null ? "disabled" : ""}
-          aria-label="${fmtLong(ds)}${p != null ? ", dès " + eur0.format(p) : ", pas de prix"}" aria-pressed="${P.date === ds}">
+        cells.push({ ok: true, html: `<button type="button" class="c lv${lvl(p)}${P.date === ds ? " on" : ""}${p === min ? " min" : ""}" data-d="${ds}"
+          aria-label="${fmtLong(ds)}${p != null ? ", dès " + eur0.format(p) : ", pas de prix repéré"}" aria-pressed="${P.date === ds}">
           <i>${dd}</i><em>${p != null ? num0.format(p) : "–"}</em></button>` });
       }
       let weeks = "";
@@ -284,6 +286,43 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
       m = nx.toISOString().slice(0, 7);
     }
     $("cal").innerHTML = `<div class="months">${html}</div>`;
+    return best;
+  }
+
+  // ---------- recherche sur 12 sites pour le jour choisi, même sans prix repéré ----------
+  function firstSaturday(from) {
+    let t = T(from);
+    while (new Date(t).getUTCDay() !== 6) t += 86400000;
+    return new Date(t).toISOString().slice(0, 10);
+  }
+  function renderLive(best) {
+    const chosen = !!P.date;
+    const dep = P.date || firstSaturday(winRange().from);
+    const ret = new Date(T(dep) + P.n * 86400000).toISOString().slice(0, 10);
+    const from = P.origin || "PAR", to = P.dest || "RUN";
+    const q = { from, to, dep, ret, nonstop: !!P.direct };
+    const S = sites(q);
+    const a = (pair, cls = "") => `<a class="site ${cls}" href="${esc(pair[1])}" target="_blank" rel="noopener noreferrer${pair[0] === "Aviasales" ? " sponsored" : ""}">${esc(pair[0])}</a>`;
+    const p = best[dep];
+    const late = ret > winRange().to;
+    $("live").innerHTML = `
+      <h2 id="t-live">Prix du jour sur 12 sites</h2>
+      <p class="hint">${chosen ? "Vos dates" : "Exemple de dates : touchez un jour du calendrier pour changer"}. Les vrais prix du jour s'affichent sur chaque site.</p>
+      <div class="trip">
+        <div><span class="k">Aller</span><b>${fmtLong(dep)}</b></div>
+        <div><span class="k">Retour</span><b>${fmtLong(ret)}</b>${late ? `<small class="warn">après la période choisie</small>` : ""}</div>
+        <div class="nights"><span class="k">Sur place</span>
+          <div class="stepper sm" role="group" aria-label="Nombre de jours sur place">
+            <button type="button" id="n-minus" aria-label="Un jour de moins" ${P.n <= 7 ? "disabled" : ""}>−</button>
+            <output>${P.n} j</output>
+            <button type="button" id="n-plus" aria-label="Un jour de plus" ${P.n >= 60 ? "disabled" : ""}>+</button>
+          </div></div>
+      </div>
+      <p class="mini">${esc(frName(from))} → ${esc(reName(to))} · ${plural(P.pax, "adulte")}${P.direct ? " · vols directs" : ""}${p != null ? ` · <b>prix repéré dès ${eur0.format(p)}</b>` : ""}</p>
+      <div class="sites big">${S.compare.map((x) => a(x)).join("")}</div>
+      <p class="mini">Directement chez les compagnies (dates à ressaisir) :</p>
+      <div class="sites">${S.airlines.map((x) => a(x, "air")).join("")}</div>` +
+      (P.origin ? "" : `<p class="mini">Départ de Paris par défaut : choisissez une autre ville en haut de page.</p>`);
   }
 
   function renderList(rts, combos) {
@@ -297,7 +336,8 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
     $("list").innerHTML = list.slice(0, shown).map((d) => (d.type === "COMBO" ? comboCard(d) : rtCard(d))).join("");
     const other = P.tab === "AS" ? rts.length : combos.length;
     $("empty").hidden = list.length > 0;
-    $("empty").innerHTML = `<p>Aucune option ${P.tab === "AS" ? "en 2 allers simples" : "aller-retour"} avec ces réglages.</p>` +
+    $("empty").innerHTML = `<p>Aucun prix repéré ${P.tab === "AS" ? "en 2 allers simples" : "en aller-retour"}${P.date ? " pour ce jour" : ""} avec ces réglages.</p>` +
+      (P.date ? `<p class="hint">Les 12 sites ci-dessus donnent les prix du jour pour ces dates.</p>` : "") +
       (other ? `<button type="button" class="btn ghost" data-tab="${P.tab === "AS" ? "AR" : "AS"}">Voir les ${plural(other, "option")} ${P.tab === "AS" ? "aller-retour" : "en 2 allers simples"}</button>` : "");
     $("more-btn").hidden = list.length <= shown;
     $("day-filter").hidden = !P.date;
@@ -322,7 +362,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
     syncControls();
     const rtsAll = rtList(true), combosAll = comboList(true);
     renderHero(rtsAll.slice().sort(sorter.price), combosAll.slice().sort(sorter.price));
-    renderCalendar(rtsAll, combosAll);
+    renderLive(renderCalendar(rtsAll, combosAll));
     renderList(P.date ? rtList(false) : rtsAll, P.date ? comboList(false) : combosAll);
   }
   const update = (patch) => { Object.assign(P, patch); shown = PAGE; save(); render(); };
@@ -340,13 +380,16 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
   $("cal").addEventListener("click", (e) => {
     const b = e.target.closest("button.c");
     if (!b) return;
-    update({ date: P.date === b.dataset.d ? "" : b.dataset.d });
-    $("t-list").scrollIntoView({ behavior: "smooth", block: "start" });
+    update({ date: b.dataset.d });
+    $("live").scrollIntoView({ behavior: "smooth", block: "start" });
   });
   document.addEventListener("click", async (e) => {
     const t = e.target.closest("[data-tab]");
     if (t) return update({ tab: t.dataset.tab });
     if (e.target.id === "clear-day") return update({ date: "" });
+    if (e.target.closest("#n-minus")) return update({ n: Math.max(7, P.n - 1) });
+    if (e.target.closest("#n-plus")) return update({ n: Math.min(60, P.n + 1) });
+    if (e.target.id === "go-live") return $("live").scrollIntoView({ behavior: "smooth", block: "start" });
     if (e.target.id === "relax") return update({ stay: "21-40", win: "wide", direct: false, dest: "", date: "" });
     const s = e.target.closest(".share");
     if (s) {

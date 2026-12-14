@@ -83,15 +83,18 @@
   <!-- Calendrier : quel jour partir -->
   <section class="panel" aria-labelledby="t-cal">
     <h2 id="t-cal">Quel jour partir&nbsp;?</h2>
-    <p class="hint">Prix le plus bas par personne selon le jour de départ, pour la durée choisie. Touchez un jour pour voir ses vols.</p>
+    <p class="hint">Prix repéré le plus bas par personne selon le jour de départ. Touchez n'importe quel jour, même sans prix : les 12 sites s'ouvrent à ces dates.</p>
     <div id="cal"></div>
     <div class="legend" aria-hidden="true"><span class="l1"></span>moins cher <span class="l2"></span>moyen <span class="l3"></span>plus cher <span class="l0"></span>pas de prix repéré</div>
   </section>
 
+  <!-- Recherche en direct sur 12 sites pour le jour choisi -->
+  <section id="live" class="panel live" aria-labelledby="t-live"></section>
+
   <!-- Toutes les options -->
   <section aria-labelledby="t-list">
     <div class="list-head">
-      <h2 id="t-list">Toutes les options</h2>
+      <h2 id="t-list">Prix repérés</h2>
       <label class="sort"><span class="sr">Classer par</span>
         <select id="f-sort">
           <option value="price">Moins cher</option>

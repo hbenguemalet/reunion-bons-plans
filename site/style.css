@@ -129,6 +129,19 @@ select {
 .legend span { display: inline-block; width: 14px; height: 14px; border-radius: 4px; margin-right: -6px; }
 .legend .l1 { background: var(--lv1); } .legend .l2 { background: var(--lv2); } .legend .l3 { background: var(--lv3); } .legend .l0 { background: var(--soft); border: 1px solid var(--line); }
 
+/* ---- recherche du jour ---- */
+.live { border: 2px solid var(--accent); }
+.trip { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; margin: 4px 0 6px; }
+.trip > div { display: flex; flex-direction: column; }
+.trip .k { color: var(--muted); font-size: 13px; font-weight: 700; }
+.trip b { font-size: 16px; }
+.trip small { font-size: 12.5px; }
+.trip .nights { grid-column: 1 / -1; flex-direction: row; align-items: center; justify-content: space-between; }
+.stepper.sm { height: 44px; }
+.stepper.sm output { min-width: 56px; font-size: 16px; }
+.sites.big .site { min-height: 50px; background: var(--accent-soft); border-color: transparent; }
+.c.lv0 { cursor: pointer; }
+
 /* ---- liste ---- */
 .list-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 8px 0 10px; }
 .list-head h2 { margin: 0; }
