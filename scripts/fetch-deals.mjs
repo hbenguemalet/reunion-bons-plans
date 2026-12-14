@@ -1,191 +1,213 @@
-// Collecte les prix des vols France → La Réunion via l'API de données Travelpayouts/Aviasales
-// (gratuite, nécessite un token : https://www.travelpayouts.com/).
+// Collecte les prix des vols France ⇄ La Réunion pour LE voyage visé :
+// ≈ 30 jours sur place en juillet-août (voir tripWindow() dans config.mjs).
+//
+// Plusieurs sources de l'API de données Travelpayouts/Aviasales sont croisées pour avoir
+// le plus d'offres possible sur cette fenêtre précise :
+//   1. v3/prices_for_dates  aller-retour, mois de départ × mois de retour (avec et sans marché « fr »)
+//   2. v3/prices_for_dates  allers simples dans les DEUX sens (pour combiner 2 billets)
+//   3. v1/prices/calendar   prix par jour de départ pour un séjour de 30 jours pile
+//   4. v2/prices/latest     derniers prix trouvés (aller-retour et allers simples)
+//
 // Usage : TRAVELPAYOUTS_TOKEN=xxx node scripts/fetch-deals.mjs
 import { writeFile, mkdir } from "node:fs/promises";
-import { ORIGINS, DESTINATIONS, MONTHS_AHEAD, AIRLINES, addMonths, ym } from "./config.mjs";
+import { pathToFileURL } from "node:url";
+import { ORIGINS, DESTINATIONS, AIRLINES, tripWindow, tripYear } from "./config.mjs";
 
-const TOKEN = process.env.TRAVELPAYOUTS_TOKEN;
-const MARKER = process.env.TRAVELPAYOUTS_MARKER || ""; // optionnel : ton ID affilié
-if (!TOKEN) {
-  console.error("TRAVELPAYOUTS_TOKEN manquant. Voir README.md.");
-  process.exit(1);
-}
-
-const API = "https://api.travelpayouts.com/aviasales/v3/prices_for_dates";
-const PER_QUERY_KEEP = 40; // meilleures offres gardées par (départ, destination, mois, type)
-const CONCURRENCY = 4;
-
-const now = new Date();
-const today = now.toISOString().slice(0, 10);
-const maxDate = new Date(now.getTime() + MONTHS_AHEAD * 30.5 * 86400000).toISOString().slice(0, 10);
-const months = [];
-for (let i = 0; i <= MONTHS_AHEAD; i++) months.push(ym(addMonths(now, i)));
-
+const API = "https://api.travelpayouts.com";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const day = (s) => (s ? String(s).slice(0, 10) : null);
+const nightsBetween = (a, b) => Math.round((Date.parse(day(b)) - Date.parse(day(a))) / 86400000);
 
-async function query({ origin, destination, month, oneWay }) {
-  const params = new URLSearchParams({
-    origin,
-    destination,
-    departure_at: month,
-    one_way: String(oneWay),
-    unique: "false",
-    sorting: "price",
-    direct: "false",
-    currency: "eur",
-    market: "fr",
-    limit: "1000",
-    page: "1",
-    token: TOKEN,
-  });
-  for (let attempt = 1; attempt <= 4; attempt++) {
-    try {
-      const res = await fetch(`${API}?${params}`, { headers: { "Accept-Encoding": "gzip" } });
-      if (res.status === 429 || res.status >= 500) throw new Error(`HTTP ${res.status}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
-      const json = await res.json();
-      if (json.success === false) throw new Error(json.error || "API error");
-      return json.data || [];
-    } catch (e) {
-      if (attempt === 4) {
-        console.warn(`  ! échec ${origin}-${destination} ${month} ${oneWay ? "AS" : "AR"} : ${e.message}`);
-        return null;
+export async function collect({ token, marker = "", fetchFn = fetch, now = new Date(), log = console.log, pause = 250 }) {
+  const win = tripWindow(tripYear(now));
+  const stats = {};
+  const bump = (k, n = 1) => (stats[k] = (stats[k] || 0) + n);
+  let failed = 0;
+  let requests = 0;
+
+  async function get(path, params, label) {
+    const qs = new URLSearchParams({ ...params, token });
+    requests++;
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      try {
+        const res = await fetchFn(`${API}${path}?${qs}`, { headers: { "Accept-Encoding": "gzip" } });
+        if (res.status === 429 || res.status >= 500) throw Object.assign(new Error(`HTTP ${res.status}`), { retry: true });
+        if (!res.ok) throw new Error(`HTTP ${res.status} ${(await res.text()).slice(0, 160)}`);
+        const json = await res.json();
+        if (json.success === false) throw new Error(json.error || "erreur API");
+        return json.data ?? [];
+      } catch (e) {
+        if (attempt === 5 || !e.retry) {
+          failed++;
+          log(`  ! ${label} : ${e.message}`);
+          return null;
+        }
+        await sleep(pause * 8 * attempt); // 429 : on ralentit nettement
       }
-      await sleep(1000 * attempt);
     }
   }
-}
 
-function toDeal(r, oneWay) {
-  if (!r.departure_at || typeof r.price !== "number") return null;
-  const dep = r.departure_at.slice(0, 10);
-  if (dep < today || dep > maxDate) return null;
-  const ret = r.return_at ? r.return_at.slice(0, 10) : null;
-  if (!oneWay && !ret) return null;
-  const nights = ret ? Math.round((Date.parse(ret) - Date.parse(dep)) / 86400000) : null;
-  // codes "ville" (PAR, DLA…) pour regrouper les aéroports d'une même ville
-  const o = r.origin;
-  const d = r.destination;
-  const oa = r.origin_airport || null;
-  let link = r.link ? `https://www.aviasales.com${r.link}` : null;
-  if (link && MARKER) link += (link.includes("?") ? "&" : "?") + `marker=${encodeURIComponent(MARKER)}`;
-  return {
-    o,
-    oa,
-    d,
-    dep: r.departure_at.slice(0, 16),
-    ret: r.return_at ? r.return_at.slice(0, 16) : null,
-    nights,
-    price: Math.round(r.price * 100) / 100,
-    air: r.airline || null,
-    stops: r.transfers ?? null,
-    stopsBack: oneWay ? null : r.return_transfers ?? null,
-    dur: r.duration_to ?? r.duration ?? null,
-    durBack: r.duration_back ?? null,
-    type: oneWay ? "AS" : "AR",
-    av: link,
+  // --- normalisation : chaque offre est décrite côté France (fr) et côté Réunion (re) ---
+  const deals = [];
+  function push(src, d) {
+    if (!d || typeof d.price !== "number" || !(d.price > 0) || !d.dep) return;
+    const dep = day(d.dep);
+    if (dep < win.wide.from || dep > win.wide.to) return;
+    if (d.type === "AR") {
+      if (!d.ret) return;
+      const r = day(d.ret);
+      if (r > win.retLimit) return;
+      d.nights = nightsBetween(dep, r);
+      if (d.nights < win.minNights || d.nights > win.maxNights) return;
+    } else d.nights = null;
+    if (d.av && marker && !d.av.includes("marker=")) d.av += (d.av.includes("?") ? "&" : "?") + `marker=${encodeURIComponent(marker)}`;
+    d.price = Math.round(d.price * 100) / 100;
+    d.src = src;
+    deals.push(d);
+    bump(src);
+  }
+  const fromV3 = (r, type, dir) => {
+    const back = dir === "back";
+    return {
+      type, dir,
+      fr: back ? r.destination : r.origin,
+      fra: (back ? r.destination_airport : r.origin_airport) || null,
+      re: back ? r.origin : r.destination,
+      rea: (back ? r.origin_airport : r.destination_airport) || null,
+      dep: r.departure_at ? String(r.departure_at).slice(0, 16) : null,
+      ret: r.return_at ? String(r.return_at).slice(0, 16) : null,
+      price: r.price, air: r.airline || null,
+      stops: r.transfers ?? null,
+      stopsBack: type === "AR" ? r.return_transfers ?? null : null,
+      dur: r.duration_to ?? r.duration ?? null,
+      durBack: type === "AR" ? r.duration_back ?? null : null,
+      av: r.link ? `https://www.aviasales.com${r.link}` : null,
+    };
   };
-}
 
-const jobs = [];
-for (const origin of Object.keys(ORIGINS))
-  for (const destination of Object.keys(DESTINATIONS))
-    for (const month of months)
-      for (const oneWay of [false, true]) jobs.push({ origin, destination, month, oneWay });
-
-console.log(`${jobs.length} requêtes (${months[0]} → ${months.at(-1)})`);
-
-const deals = [];
-let failed = 0;
-let cursor = 0;
-async function worker() {
-  while (cursor < jobs.length) {
-    const job = jobs[cursor++];
-    const rows = await query(job);
-    if (rows === null) {
-      failed++;
-      continue;
-    }
-    rows
-      .map((r) => toDeal(r, job.oneWay))
-      .filter(Boolean)
-      .sort((a, b) => a.price - b.price)
-      .slice(0, PER_QUERY_KEEP)
-      .forEach((d) => deals.push(d));
-    await sleep(120);
-  }
-}
-await Promise.all(Array.from({ length: CONCURRENCY }, worker));
-
-// --- Source complémentaire : derniers prix trouvés (v2/prices/latest), plus de couverture ---
-async function latest(origin, destination, oneWay) {
-  const params = new URLSearchParams({
-    origin, destination, currency: "eur", period_type: "year", one_way: String(oneWay),
-    page: "1", limit: "1000", sorting: "price", show_to_affiliates: "true", token: TOKEN,
-  });
-  try {
-    const res = await fetch(`https://api.travelpayouts.com/v2/prices/latest?${params}`);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const json = await res.json();
-    return Array.isArray(json.data) ? json.data : [];
-  } catch (e) {
-    console.warn(`  ! latest ${origin}-${destination} ${oneWay ? "AS" : "AR"} : ${e.message}`);
-    return [];
-  }
-}
-let extra = 0;
-for (const origin of Object.keys(ORIGINS))
-  for (const destination of Object.keys(DESTINATIONS))
-    for (const oneWay of [false, true]) {
-      const rows = await latest(origin, destination, oneWay);
-      for (const r of rows) {
-        const dep = r.depart_date;
-        const ret = r.return_date || null;
-        if (!dep || typeof r.value !== "number" || dep < today || dep > maxDate) continue;
-        if (!oneWay && !ret) continue;
-        deals.push({
-          o: origin, oa: null, d: destination, dep, ret,
-          nights: ret ? Math.round((Date.parse(ret) - Date.parse(dep)) / 86400000) : null,
-          price: Math.round(r.value * 100) / 100, air: null,
-          stops: typeof r.number_of_changes === "number" ? r.number_of_changes : null,
-          stopsBack: oneWay || typeof r.number_of_changes !== "number" ? null : r.number_of_changes,
-          dur: null, durBack: null, type: oneWay ? "AS" : "AR", av: null,
+  // --- liste des requêtes ---
+  const jobs = [];
+  const fr = Object.keys(ORIGINS), re = Object.keys(DESTINATIONS);
+  const base = { currency: "eur", unique: "false", sorting: "price", direct: "false", limit: "1000", page: "1" };
+  for (const o of fr) for (const d of re) {
+    // 1. aller-retour : mois de départ × mois de retour (retour ≥ départ)
+    for (const dm of win.depMonths) for (const rm of win.retMonths) {
+      if (rm < dm) continue;
+      for (const market of ["fr", ""]) {
+        jobs.push({
+          src: "v3-ar", label: `A/R ${o}-${d} ${dm}→${rm}${market ? " fr" : ""}`,
+          path: "/aviasales/v3/prices_for_dates",
+          params: { ...base, origin: o, destination: d, departure_at: dm, return_at: rm, one_way: "false", ...(market && { market }) },
+          map: (rows) => rows.map((r) => fromV3(r, "AR", "out")),
         });
-        extra++;
       }
-      await sleep(120);
     }
-console.log(`Source complémentaire : ${extra} offres.`);
+    // 2. allers simples, aller (France → Réunion) puis retour (Réunion → France)
+    for (const m of win.depMonths)
+      jobs.push({
+        src: "v3-as", label: `AS ${o}-${d} ${m}`, path: "/aviasales/v3/prices_for_dates",
+        params: { ...base, origin: o, destination: d, departure_at: m, one_way: "true" },
+        map: (rows) => rows.map((r) => fromV3(r, "AS", "out")),
+      });
+    for (const m of win.retMonths)
+      jobs.push({
+        src: "v3-as", label: `AS ${d}-${o} ${m}`, path: "/aviasales/v3/prices_for_dates",
+        params: { ...base, origin: d, destination: o, departure_at: m, one_way: "true" },
+        map: (rows) => rows.map((r) => fromV3(r, "AS", "back")),
+      });
+    // 3. calendrier : séjour de 30 jours pile, prix par jour de départ
+    for (const m of win.depMonths)
+      jobs.push({
+        src: "v1-cal", label: `calendrier ${o}-${d} ${m}`, path: "/v1/prices/calendar",
+        params: { origin: o, destination: d, depart_date: m, calendar_type: "departure_date", length: String(win.nights), currency: "eur" },
+        map: (data) => Object.values(data && typeof data === "object" ? data : {}).map((r) => ({
+          type: "AR", dir: "out", fr: o, fra: r.origin && r.origin !== o ? r.origin : null, re: r.destination || d, rea: null,
+          dep: r.departure_at ? String(r.departure_at).slice(0, 16) : null,
+          ret: r.return_at ? String(r.return_at).slice(0, 16) : null,
+          price: r.price, air: r.airline || null, stops: r.transfers ?? null, stopsBack: null,
+          dur: null, durBack: null, av: null,
+        })),
+      });
+    // 4. derniers prix trouvés (aller-retour, aller simple aller, aller simple retour)
+    for (const [type, dir] of [["AR", "out"], ["AS", "out"], ["AS", "back"]]) {
+      const back = dir === "back";
+      jobs.push({
+        src: "v2-latest", label: `récents ${type} ${back ? d + "-" + o : o + "-" + d}`, path: "/v2/prices/latest",
+        params: {
+          origin: back ? d : o, destination: back ? o : d, currency: "eur", period_type: "year",
+          one_way: String(type === "AS"), page: "1", limit: "1000", sorting: "price", show_to_affiliates: "true",
+        },
+        map: (rows) => rows.map((r) => ({
+          type, dir, fr: o, fra: null, re: d, rea: null, dep: r.depart_date, ret: type === "AR" ? r.return_date : null,
+          price: r.value, air: null,
+          stops: typeof r.number_of_changes === "number" ? r.number_of_changes : null,
+          stopsBack: type === "AR" && typeof r.number_of_changes === "number" ? r.number_of_changes : null,
+          dur: null, durBack: null, av: null,
+        })),
+      });
+    }
+  }
 
-if (failed > jobs.length / 2) {
-  console.error(`Trop d'échecs (${failed}/${jobs.length}) — on n'écrase pas les données.`);
-  process.exit(1);
+  log(`${jobs.length} requêtes — voyage ${win.year} : départ entre ${win.wide.from} et ${win.wide.to}, ${win.minNights} à ${win.maxNights} nuits`);
+  let cursor = 0;
+  async function worker() {
+    while (cursor < jobs.length) {
+      const job = jobs[cursor++];
+      const rows = await get(job.path, job.params, job.label);
+      if (rows !== null) {
+        const mapped = job.map(rows);
+        bump(`${job.src}:brut`, mapped.length);
+        mapped.forEach((d) => push(job.src, d));
+      }
+      await sleep(pause);
+    }
+  }
+  await Promise.all([worker(), worker()]);
+
+  // Dédoublonnage : une offre par (type, sens, villes, dates) — la moins chère, puis la plus détaillée
+  const score = (d) => (d.av ? 4 : 0) + (d.air ? 2 : 0) + (d.dur ? 1 : 0);
+  const best = new Map();
+  for (const d of deals.sort((a, b) => a.price - b.price || score(b) - score(a))) {
+    const k = [d.type, d.dir, d.fr, d.re, day(d.dep), day(d.ret) || ""].join("|");
+    const prev = best.get(k);
+    if (!prev) best.set(k, d);
+    else if (prev.price === d.price && score(d) > score(prev)) best.set(k, d);
+  }
+  const unique = [...best.values()].sort((a, b) => a.price - b.price);
+  return { win, unique, stats, failed, requests: jobs.length };
 }
 
-// Dédoublonnage : une seule offre (la moins chère, la plus détaillée) par départ/retour/trajet
-const best = new Map();
-for (const d of deals.sort((a, b) => a.price - b.price || (b.air ? 1 : 0) - (a.air ? 1 : 0))) {
-  const k = [d.o, d.d, d.dep.slice(0, 10), (d.ret || "").slice(0, 10), d.type].join("|");
-  if (!best.has(k)) best.set(k, d);
+// ---- exécution directe ----
+if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
+  const TOKEN = process.env.TRAVELPAYOUTS_TOKEN;
+  const MARKER = process.env.TRAVELPAYOUTS_MARKER || "";
+  if (!TOKEN) {
+    console.error("TRAVELPAYOUTS_TOKEN manquant. Voir README.md.");
+    process.exit(1);
+  }
+  const { win, unique, stats, failed, requests } = await collect({ token: TOKEN, marker: MARKER });
+  console.log("Offres gardées par source :", JSON.stringify(stats));
+  if (failed > requests / 2 || unique.length === 0) {
+    console.error(`Trop d'échecs (${failed}/${requests}) ou aucune offre — on n'écrase pas les données.`);
+    process.exit(1);
+  }
+  const out = {
+    meta: {
+      generatedAt: new Date().toISOString(),
+      demo: false,
+      marker: MARKER,
+      source: "Travelpayouts / Aviasales (prix en cache, collectés auprès des recherches récentes)",
+      trip: win,
+      origins: ORIGINS,
+      destinations: DESTINATIONS,
+      airlines: AIRLINES,
+      requests,
+      failed,
+      stats,
+    },
+    deals: unique,
+  };
+  await mkdir("site/data", { recursive: true });
+  await writeFile("site/data/deals.json", JSON.stringify(out));
+  console.log(`OK : ${unique.length} offres (A/R ${unique.filter((d) => d.type === "AR").length}, allers simples ${unique.filter((d) => d.type === "AS").length}), ${failed} requêtes en échec.`);
 }
-const unique = [...best.values()].sort((a, b) => a.price - b.price);
-
-const out = {
-  meta: {
-    generatedAt: new Date().toISOString(),
-    demo: false,
-    marker: MARKER,
-    source: "Travelpayouts / Aviasales (prix en cache, collectés auprès des recherches récentes)",
-    horizonMonths: MONTHS_AHEAD,
-    origins: ORIGINS,
-    destinations: DESTINATIONS,
-    airlines: AIRLINES,
-    requests: jobs.length,
-    failed,
-  },
-  deals: unique,
-};
-
-await mkdir("site/data", { recursive: true });
-await writeFile("site/data/deals.json", JSON.stringify(out));
-console.log(`OK : ${unique.length} offres, ${failed} requêtes en échec.`);

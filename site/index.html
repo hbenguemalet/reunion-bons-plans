@@ -2,10 +2,10 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Vols pas chers vers La Réunion</title>
-<meta name="description" content="Les vols les moins chers de France vers Saint-Denis et Saint-Pierre, jusqu'à 18 mois à l'avance, du moins cher au plus cher. Mis à jour toutes les 4 heures.">
-<meta name="theme-color" content="#0b7a4b">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Un mois à La Réunion — vols pas chers</title>
+<meta name="description" content="Les vols les moins chers de France vers La Réunion pour un séjour d'environ 30 jours en juillet-août : calendrier des prix, aller-retour ou deux allers simples, comparaison sur 12 sites.">
+<meta name="theme-color" content="#0b6e43">
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
@@ -14,100 +14,119 @@
 </head>
 <body>
 <main>
-  <header>
-    <img src="icons/icon-192.png" alt="" class="logo" width="56" height="56">
+  <header class="head">
+    <img src="icons/icon-192.png" alt="" class="logo" width="52" height="52">
     <div>
-      <h1>Vols pas chers vers La Réunion</h1>
-      <p class="sub">Depuis la France. Les moins chers en premier.</p>
+      <h1>Un mois à La Réunion</h1>
+      <p class="sub" id="sub">≈ 30 jours sur place, en juillet-août</p>
     </div>
   </header>
 
   <div id="demo" class="banner" hidden>⚠️ Données de démonstration : ces prix sont fictifs, ne pas réserver.</div>
 
-  <section class="step">
-    <label for="f-origin" class="q">1. Je pars de quelle ville ?</label>
-    <select id="f-origin"></select>
+  <div class="layout">
+  <!-- Réglages du voyage : tout est visible, rien de caché -->
+  <aside class="side">
+  <section class="panel settings" aria-labelledby="t-set">
+    <h2 id="t-set" class="sr">Votre voyage</h2>
+    <div class="row2">
+      <label class="field">Départ de
+        <select id="f-origin"></select>
+      </label>
+      <div class="field">
+        <span id="l-pax">Voyageurs</span>
+        <div class="stepper" role="group" aria-labelledby="l-pax">
+          <button type="button" id="pax-minus" aria-label="Un voyageur de moins">−</button>
+          <output id="pax" aria-live="polite">2</output>
+          <button type="button" id="pax-plus" aria-label="Un voyageur de plus">+</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="field">
+      <span id="l-stay">Durée sur place</span>
+      <div class="seg" role="radiogroup" aria-labelledby="l-stay" data-pref="stay">
+        <button type="button" role="radio" data-v="29-31">30 j pile<small>29 à 31 j</small></button>
+        <button type="button" role="radio" data-v="27-33">≈ 30 j<small>27 à 33 j</small></button>
+        <button type="button" role="radio" data-v="21-40">Souple<small>3 à 6 sem.</small></button>
+      </div>
+    </div>
+
+    <div class="field">
+      <span id="l-win">Période</span>
+      <div class="seg" role="radiogroup" aria-labelledby="l-win" data-pref="win">
+        <button type="button" role="radio" data-v="core">Juillet-août<small id="win-core"></small></button>
+        <button type="button" role="radio" data-v="wide">Élargie<small id="win-wide"></small></button>
+      </div>
+    </div>
+
+    <div class="field">
+      <span id="l-dest">Arrivée</span>
+      <div class="seg" role="radiogroup" aria-labelledby="l-dest" data-pref="dest">
+        <button type="button" role="radio" data-v="">Peu importe</button>
+        <button type="button" role="radio" data-v="RUN">Saint-Denis<small>RUN</small></button>
+        <button type="button" role="radio" data-v="ZSE">Saint-Pierre<small>ZSE</small></button>
+      </div>
+    </div>
+
+    <label class="switch">
+      <input type="checkbox" id="f-direct">
+      <span>Vols directs uniquement <small>(≈ 11 h, sans escale)</small></span>
+    </label>
+  </section>
+  </aside>
+
+  <div class="content">
+  <!-- Le meilleur plan trouvé, tout de suite -->
+  <section id="hero" aria-live="polite"></section>
+
+  <!-- Calendrier : quel jour partir -->
+  <section class="panel" aria-labelledby="t-cal">
+    <h2 id="t-cal">Quel jour partir&nbsp;?</h2>
+    <p class="hint">Prix le plus bas par personne selon le jour de départ, pour la durée choisie. Touchez un jour pour voir ses vols.</p>
+    <div id="cal"></div>
+    <div class="legend" aria-hidden="true"><span class="l1"></span>moins cher <span class="l2"></span>moyen <span class="l3"></span>plus cher <span class="l0"></span>pas de prix repéré</div>
   </section>
 
-  <section class="step">
-    <div class="q" id="q-month">2. Quand je veux partir ?</div>
-    <div id="months" class="months" role="group" aria-labelledby="q-month"></div>
-    <p class="hint">Touchez un mois pour voir seulement ses vols. Faites glisser vers la droite pour voir les mois suivants.</p>
-  </section>
-
-  <details id="more" class="more" open>
-    <summary>Filtres : dates, prix, escales<span id="filters-n"></span></summary>
-    <div class="more-grid">
-      <label>Aller-retour ou aller simple ?
-        <select id="f-type">
-          <option value="AR">Aller-retour</option>
-          <option value="AS">Aller simple</option>
-          <option value="">Les deux</option>
-        </select>
-      </label>
-      <label>Ville d'arrivée
-        <select id="f-dest"></select>
-      </label>
-      <label>Durée du séjour
-        <select id="f-stay">
-          <option value="">Peu importe</option>
-          <option value="0-9">Moins de 10 jours</option>
-          <option value="10-16">10 à 16 jours</option>
-          <option value="17-24">17 à 24 jours</option>
-          <option value="25-35">25 à 35 jours</option>
-          <option value="36-999">Plus de 35 jours</option>
-        </select>
-      </label>
-      <label>Escales
-        <select id="f-stops">
-          <option value="">Peu importe</option>
-          <option value="0">Vol direct seulement</option>
-          <option value="1">1 escale maximum</option>
-        </select>
-      </label>
-      <label>Départ à partir du
-        <input id="f-depfrom" type="date">
-      </label>
-      <label>Départ au plus tard le
-        <input id="f-depto" type="date">
-      </label>
-      <label>Retour au plus tard le
-        <input id="f-retto" type="date">
-      </label>
-      <label>Compagnie
-        <select id="f-air"></select>
-      </label>
-      <label>Prix minimum (en €)
-        <input id="f-pmin" type="number" inputmode="numeric" min="0" step="50" placeholder="Aucun">
-      </label>
-      <label>Prix maximum (en €)
-        <input id="f-price" type="number" inputmode="numeric" min="0" step="50" placeholder="Pas de limite">
-      </label>
-      <label>Classer par
+  <!-- Toutes les options -->
+  <section aria-labelledby="t-list">
+    <div class="list-head">
+      <h2 id="t-list">Toutes les options</h2>
+      <label class="sort"><span class="sr">Classer par</span>
         <select id="f-sort">
-          <option value="price">Prix (le moins cher d'abord)</option>
+          <option value="price">Moins cher</option>
+          <option value="close">Plus proche de 30 j</option>
           <option value="date">Date de départ</option>
-          <option value="stay">Séjour le plus long</option>
-          <option value="dur">Trajet le plus court</option>
         </select>
       </label>
     </div>
-    <button id="reset" type="button" class="link-btn">Tout remettre à zéro</button>
+    <div id="day-filter" class="day-filter" hidden></div>
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" id="tab-AR" data-tab="AR">Aller-retour <span></span></button>
+      <button type="button" role="tab" id="tab-AS" data-tab="AS">2 allers simples <span></span></button>
+    </div>
+    <p id="tab-note" class="hint"></p>
+    <div id="list" class="list"></div>
+    <div id="empty" class="empty" hidden></div>
+    <button id="more-btn" type="button" class="btn ghost wide" hidden>Voir plus d'options</button>
+  </section>
+
+  <details class="panel faq">
+    <summary>Comment lire ces prix&nbsp;?</summary>
+    <ul>
+      <li><b>« Prix repéré »</b> : tarif trouvé récemment par des voyageurs sur Aviasales (cache), pas un prix en direct. Le prix définitif s'affiche sur le site de réservation.</li>
+      <li><b>Comparer sur 12 sites</b> : chaque option ouvre les mêmes dates sur Google Flights, Skyscanner, Kayak, Momondo, Aviasales, Opodo, eDreams et Expedia, plus les sites d'Air Austral, Corsair, French Bee et Air France (sur ces 4, les dates sont à ressaisir).</li>
+      <li><b>2 allers simples</b> : deux billets séparés, parfois moins chers. Mais si le premier vol est annulé, la compagnie du second n'a aucune obligation envers vous.</li>
+      <li><b>Prix par personne</b>, bagage en soute pas toujours inclus. Le total est calculé pour le nombre de voyageurs choisi.</li>
+    </ul>
   </details>
 
-  <h2 id="count" aria-live="polite"></h2>
-  <div id="list" class="list"></div>
-
-  <div id="empty" class="empty" hidden>
-    <p>Aucun vol trouvé avec ces choix.</p>
-    <button id="reset2" type="button" class="big">Voir tous les vols</button>
-  </div>
-
-  <button id="more-btn" type="button" class="big secondary" hidden>Voir plus de vols</button>
-
   <p id="foot" class="foot"></p>
+  </div>
+  </div>
   <noscript><p class="banner">Ce site a besoin de JavaScript pour afficher les vols.</p></noscript>
 </main>
+<div id="toast" class="toast" role="status" hidden></div>
 <script src="app.js"></script>
 </body>
 </html>

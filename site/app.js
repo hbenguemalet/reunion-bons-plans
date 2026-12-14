@@ -8,194 +8,355 @@ const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* ignoré */ } },
 };
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 (async function () {
-  const eur = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", minimumFractionDigits: 2 });
+  // ---------- formats ----------
   const eur0 = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
-  const longDate = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
-  const monthName = new Intl.DateTimeFormat("fr-FR", { month: "long", timeZone: "UTC" });
-  const PAGE = 20;
+  const num0 = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 });
+  const dLong = new Intl.DateTimeFormat("fr-FR", { weekday: "short", day: "numeric", month: "long", timeZone: "UTC" });
+  const dShort = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short", timeZone: "UTC" });
+  const mName = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric", timeZone: "UTC" });
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  const day = (s) => (s ? s.slice(0, 10) : null);
+  const T = (s) => Date.parse(s.slice(0, 10) + "T00:00:00Z");
+  const fmtLong = (s) => cap(dLong.format(T(s)));
+  const fmtShort = (s) => dShort.format(T(s)).replace(".", "");
+  const fmtHour = (s) => (s && s.length > 10 ? s.slice(11, 16).replace(":", " h ") : "");
+  const fmtDur = (m) => (m == null ? "" : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}`);
+  const between = (a, b) => Math.round((T(b) - T(a)) / 86400000);
+  const plural = (n, w) => `${num0.format(n)} ${w}${n > 1 ? "s" : ""}`;
 
+  // ---------- données ----------
   let data;
   try {
     const res = await fetch("data/deals.json", { cache: "no-cache" });
     if (!res.ok) throw new Error(res.status);
     data = await res.json();
   } catch {
-    $("count").textContent = "Les prix ne sont pas disponibles pour le moment. Réessayez plus tard.";
+    $("hero").innerHTML = `<div class="panel empty"><p>Les prix ne sont pas disponibles pour le moment. Réessayez plus tard.</p></div>`;
     return;
   }
-  const { meta, deals } = data;
+  const { meta } = data;
   if (meta.demo) $("demo").hidden = false;
+  const trip = meta.trip || { year: new Date().getFullYear() + 1, nights: 30 };
+  const Y = trip.year;
+  const WIN = {
+    core: { from: `${Y}-07-01`, to: `${Y}-08-31` },
+    wide: trip.wide ? { from: trip.wide.from, to: trip.retLimit || `${Y}-09-30` } : { from: `${Y}-06-15`, to: `${Y}-09-30` },
+  };
+  $("sub").textContent = `≈ ${trip.nights || 30} jours sur place · été ${Y} · depuis la France`;
+  $("win-core").textContent = `1er juil. → 31 août`;
+  $("win-wide").textContent = `${fmtShort(WIN.wide.from)} → ${fmtShort(WIN.wide.to)}`;
 
-  // ---- Liens de réservation (générés pour chaque vol : dates + trajet exacts) ----
+  const airName = (c) => (c && meta.airlines && meta.airlines[c]) || c || "";
+  const reName = (c) => (meta.destinations && meta.destinations[c]) || c;
+  const frName = (c) => (meta.origins && meta.origins[c]) || c;
+
+  const all = (data.deals || []).map((d) => ({
+    ...d,
+    // compatibilité avec l'ancien format (o/d)
+    fr: d.fr || d.o, re: d.re || d.d, fra: d.fra ?? d.oa ?? null, dir: d.dir || "out",
+  }));
+  all.forEach((d) => {
+    d.depD = day(d.dep);
+    d.retD = day(d.ret);
+    if (d.type === "AR" && d.nights == null && d.retD) d.nights = between(d.depD, d.retD);
+    d.maxStops = d.stops == null ? null : Math.max(d.stops, d.stopsBack ?? 0);
+  });
+  const RT = all.filter((d) => d.type === "AR" && d.retD);
+  const OUT = all.filter((d) => d.type === "AS" && d.dir === "out");
+  const BACK = all.filter((d) => d.type === "AS" && d.dir === "back");
+
+  const origins = Object.keys(meta.origins || {}).filter((o) => all.some((d) => d.fr === o));
+  $("f-origin").innerHTML = `<option value="">Toute la France</option>` + origins.map((o) => `<option value="${o}">${esc(frName(o))}</option>`).join("");
+
+  // ---------- préférences ----------
+  const DEFAULTS = { origin: "", pax: 2, stay: "27-33", win: "core", dest: "", direct: false, sort: "price", tab: "AR", date: "" };
+  let P = { ...DEFAULTS };
+  try { Object.assign(P, JSON.parse(store.get("prefs-reunion-30j") || "{}")); } catch { /* ignoré */ }
+  if (P.origin && !origins.includes(P.origin)) P.origin = "";
+  P.date = ""; // le jour choisi ne se garde pas d'une visite à l'autre
+  const save = () => store.set("prefs-reunion-30j", JSON.stringify({ ...P, date: "" }));
+
+  // ---------- liens : même trajet, mêmes dates, sur 12 sites ----------
   const MARKER = meta.marker || "";
   const ddmm = (s) => s.slice(8, 10) + s.slice(5, 7);
   const yymmdd = (s) => s.slice(2, 4) + s.slice(5, 7) + s.slice(8, 10);
-  function links(d) {
-    const dep = d.dep.slice(0, 10), ret = d.type === "AR" && d.ret ? d.ret.slice(0, 10) : null;
-    // Google Flights : aéroport de départ exact du vol trouvé, mêmes dates, « nonstop » si c'est un direct
-    const from = d.oa || d.o;
-    const gf = "https://www.google.com/travel/flights?hl=fr&gl=fr&curr=EUR&q=" +
-      encodeURIComponent(`${d.stops === 0 && (d.stopsBack ?? 0) === 0 ? "Nonstop flights" : "Flights"} from ${from} to ${d.d} on ${dep}${ret ? ` through ${ret}` : " one way"}`);
-    const sky = `https://www.skyscanner.fr/transport/vols/${d.o.toLowerCase()}/${d.d.toLowerCase()}/${yymmdd(dep)}/${ret ? yymmdd(ret) + "/" : ""}` +
-      `?adultsv2=1&cabinclass=economy&currency=EUR&rtn=${ret ? 1 : 0}`;
-    const kay = `https://www.kayak.fr/flights/${d.o}-${d.d}/${dep}${ret ? "/" + ret : ""}/1adults?sort=price_a`;
-    let av = d.av || `https://www.aviasales.com/search/${d.o}${ddmm(dep)}${d.d}${ret ? ddmm(ret) : ""}1`;
-    if (MARKER && !av.includes("marker=")) av += (av.includes("?") ? "&" : "?") + "marker=" + encodeURIComponent(MARKER);
-    return { gf, sky, kay, av, exact: !!d.av };
+  const dmy = (s) => `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}`;
+  const withMarker = (u) => (MARKER && !u.includes("marker=") ? u + (u.includes("?") ? "&" : "?") + "marker=" + encodeURIComponent(MARKER) : u);
+  // q = { from, to, dep, ret|null, nonstop }
+  function sites(q) {
+    const n = P.pax, rt = !!q.ret;
+    const pathK = `${q.from}-${q.to}/${q.dep}${rt ? "/" + q.ret : ""}/${n}adults?sort=price_a`;
+    const opo = (host) => `https://www.${host}/travel/#results/type=${rt ? "R" : "O"};dep=${q.dep};from=${q.from};to=${q.to}${rt ? `;ret=${q.ret}` : ""};adults=${n};children=0;infants=0;collectionmethod=false;internalSearch=true`;
+    return {
+      compare: [
+        ["Google Flights", "https://www.google.com/travel/flights?hl=fr&gl=fr&curr=EUR&q=" +
+          encodeURIComponent(`${q.nonstop ? "Nonstop flights" : "Flights"} from ${q.from} to ${q.to} on ${q.dep}${rt ? ` through ${q.ret}` : " one way"}`)],
+        ["Skyscanner", `https://www.skyscanner.fr/transport/vols/${q.from.toLowerCase()}/${q.to.toLowerCase()}/${yymmdd(q.dep)}/${rt ? yymmdd(q.ret) + "/" : ""}?adultsv2=${n}&cabinclass=economy&currency=EUR&rtn=${rt ? 1 : 0}${q.nonstop ? "&prefer_directs=true" : ""}`],
+        ["Kayak", `https://www.kayak.fr/flights/${pathK}${q.nonstop ? "&fs=stops=0" : ""}`],
+        ["Momondo", `https://www.momondo.fr/flight-search/${pathK}${q.nonstop ? "&fs=stops=0" : ""}`],
+        ["Aviasales", withMarker(`https://www.aviasales.com/search/${q.from}${ddmm(q.dep)}${q.to}${rt ? ddmm(q.ret) : ""}${n}`)],
+        ["Opodo", opo("opodo.fr")],
+        ["eDreams", opo("edreams.fr")],
+        ["Expedia", `https://www.expedia.fr/Flights-Search?trip=${rt ? "roundtrip" : "oneway"}&leg1=from:${q.from},to:${q.to},departure:${dmy(q.dep)}TANYT` +
+          (rt ? `&leg2=from:${q.to},to:${q.from},departure:${dmy(q.ret)}TANYT` : "") + `&passengers=adults:${n}&options=cabinclass:economy&mode=search`],
+      ],
+      airlines: [
+        ["Air Austral", "https://www.air-austral.com/"],
+        ["Corsair", "https://www.flycorsair.com/"],
+        ["French Bee", "https://www.frenchbee.com/"],
+        ["Air France", "https://www.airfrance.fr/"],
+      ],
+    };
+  }
+  const queryOf = (d, legDir) => {
+    // pour un aller-retour : aéroport exact côté France si connu
+    if (d.type === "AR") return { from: d.fra || d.fr, to: d.rea || d.re, dep: d.depD, ret: d.retD, nonstop: d.maxStops === 0 };
+    return legDir === "back"
+      ? { from: d.rea || d.re, to: d.fra || d.fr, dep: d.depD, ret: null, nonstop: d.stops === 0 }
+      : { from: d.fra || d.fr, to: d.rea || d.re, dep: d.depD, ret: null, nonstop: d.stops === 0 };
+  };
+  const bookLink = (d, legDir) => (d.av ? withMarker(d.av) : sites(queryOf(d, legDir)).compare[0][1]);
+
+  // ---------- filtres ----------
+  const stayRange = () => P.stay.split("-").map(Number);
+  const winRange = () => WIN[P.win] || WIN.core;
+  const okCommon = (d) =>
+    (!P.origin || d.fr === P.origin) &&
+    (!P.dest || d.re === P.dest) &&
+    (!P.direct || d.stops === 0) && (!P.direct || d.type !== "AR" || (d.stopsBack ?? 0) === 0);
+
+  function rtList(ignoreDate) {
+    const [a, b] = stayRange(), w = winRange();
+    return RT.filter((d) => okCommon(d) && d.nights >= a && d.nights <= b && d.depD >= w.from && d.retD <= w.to && (ignoreDate || !P.date || d.depD === P.date));
+  }
+  // Combinaisons de 2 allers simples : même ville française à l'aller et au retour
+  function comboList(ignoreDate) {
+    const [a, b] = stayRange(), w = winRange();
+    const outs = OUT.filter((d) => okCommon(d) && d.depD >= w.from && d.depD <= w.to && (ignoreDate || !P.date || d.depD === P.date));
+    const backs = BACK.filter((d) => okCommon(d) && d.depD >= w.from && d.depD <= w.to);
+    const byFr = {};
+    backs.forEach((r) => (byFr[r.fr] ||= []).push(r));
+    const best = new Map();
+    for (const o of outs) {
+      for (const r of byFr[o.fr] || []) {
+        const n = between(o.depD, r.depD);
+        if (n < a || n > b) continue;
+        const price = o.price + r.price;
+        const k = `${o.fr}|${o.depD}|${r.depD}`;
+        const prev = best.get(k);
+        if (!prev || price < prev.price) best.set(k, { type: "COMBO", out: o, back: r, fr: o.fr, depD: o.depD, retD: r.depD, nights: n, price, maxStops: o.stops == null || r.stops == null ? null : Math.max(o.stops, r.stops) });
+      }
+    }
+    return [...best.values()];
   }
 
-  const fmtDate = (s) => cap(longDate.format(new Date(s.slice(0, 10) + "T00:00:00Z")));
-  const fmtHour = (s) => (s && s.length > 10 ? s.slice(11, 16).replace(":", " h ") : "");
-  const fmtDur = (m) => (m == null ? "" : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}`);
-  const monthLabel = (ym) => cap(monthName.format(new Date(ym + "-01T00:00:00Z")));
+  const sorter = {
+    price: (x, y) => x.price - y.price || (x.depD < y.depD ? -1 : 1),
+    close: (x, y) => Math.abs(x.nights - (trip.nights || 30)) - Math.abs(y.nights - (trip.nights || 30)) || x.price - y.price,
+    date: (x, y) => (x.depD < y.depD ? -1 : x.depD > y.depD ? 1 : x.price - y.price),
+  };
 
-  deals.forEach((d) => {
-    d.month = d.dep.slice(0, 7);
-    d.maxStops = d.stops == null ? 9 : Math.max(d.stops, d.stopsBack ?? 0);
-  });
-
-  const origins = [...new Set(deals.map((d) => d.o))];
-  const dests = [...new Set(deals.map((d) => d.d))];
-  const months = [...new Set(deals.map((d) => d.month))].sort();
-
-  const opts = (items, all) => (all ? `<option value="">${all}</option>` : "") + items.map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
-  $("f-origin").innerHTML = opts(origins.map((o) => [o, meta.origins[o] || o]), "Toute la France (afficher tout)");
-  $("f-dest").innerHTML = opts(dests.map((d) => [d, `${meta.destinations[d] || d}`]), "Saint-Denis ou Saint-Pierre");
-
-  // Préférences mémorisées
-  const airlinesUsed = [...new Set(deals.map((d) => d.air).filter(Boolean))]
-    .sort((a, b) => ((meta.airlines && meta.airlines[a]) || a).localeCompare((meta.airlines && meta.airlines[b]) || b));
-  $("f-air").innerHTML = opts(airlinesUsed.map((a) => [a, (meta.airlines && meta.airlines[a]) || a]), "Toutes les compagnies");
-  const allDates = deals.map((d) => d.dep.slice(0, 10)).sort();
-  ["f-depfrom", "f-depto", "f-retto"].forEach((id) => { $(id).min = allDates[0]; $(id).max = "2100-01-01"; });
-  const DEFAULTS = { origin: "", month: "", type: "AR", dest: "", stay: "", stops: "", pmin: "", price: "", air: "", depFrom: "", depTo: "", retTo: "", sort: "price" };
-  const TRANSIENT = ["depFrom", "depTo", "retTo"]; // dates : non mémorisées (périmées d'une visite à l'autre)
-  let prefs = { ...DEFAULTS };
-  try { Object.assign(prefs, JSON.parse(store.get("prefs-reunion") || "{}")); } catch { /* ignoré */ }
-  if (prefs.origin && !origins.includes(prefs.origin)) prefs.origin = "";
-  if (prefs.month && !months.includes(prefs.month)) prefs.month = "";
-  const fields = { origin: "f-origin", dest: "f-dest", type: "f-type", stay: "f-stay", stops: "f-stops", pmin: "f-pmin", price: "f-price", air: "f-air", depFrom: "f-depfrom", depTo: "f-depto", retTo: "f-retto", sort: "f-sort" };
-  const syncInputs = () => Object.entries(fields).forEach(([k, id]) => ($(id).value = prefs[k]));
-  syncInputs();
-
+  // ---------- rendu ----------
+  const PAGE = 8;
   let shown = PAGE;
+  const total = (p) => (P.pax > 1 ? `<span class="tot">${eur0.format(p * P.pax)} pour ${P.pax}</span>` : "");
+  const stopsTag = (n) => (n == null ? "" : n === 0 ? `<span class="tag t0">Direct</span>` : `<span class="tag t${Math.min(n, 2)}">${n} escale${n > 1 ? "s" : ""}</span>`);
   const hours0 = Math.max(0, Math.round((Date.now() - new Date(meta.generatedAt).getTime()) / 3600000));
-  const ago = hours0 < 1 ? "il y a moins d'une heure" : hours0 < 24 ? `il y a ${hours0} heure${hours0 > 1 ? "s" : ""}` : `il y a ${Math.round(hours0 / 24)} jour(s)`;
+  const ago = hours0 < 1 ? "il y a moins d'une heure" : hours0 < 48 ? `il y a ${plural(hours0, "heure")}` : `il y a ${Math.round(hours0 / 24)} jours`;
 
-  function filter(skipMonth) {
-    const [smin, smax] = prefs.stay ? prefs.stay.split("-").map(Number) : [0, 1e9];
-    const pmax = prefs.price ? +prefs.price : Infinity;
-    const pmin = prefs.pmin ? +prefs.pmin : 0;
-    return deals.filter(
-      (d) =>
-        (!prefs.origin || d.o === prefs.origin) &&
-        (!prefs.dest || d.d === prefs.dest) &&
-        (!prefs.type || d.type === prefs.type) &&
-        (skipMonth || !prefs.month || d.month === prefs.month) &&
-        (!prefs.stay || (d.nights != null && d.nights >= smin && d.nights <= smax)) &&
-        (prefs.stops === "" || d.maxStops <= +prefs.stops) &&
-        (!prefs.air || d.air === prefs.air) &&
-        (!prefs.depFrom || d.dep.slice(0, 10) >= prefs.depFrom) &&
-        (!prefs.depTo || d.dep.slice(0, 10) <= prefs.depTo) &&
-        (!prefs.retTo || (d.ret && d.ret.slice(0, 10) <= prefs.retTo)) &&
-        d.price >= pmin &&
-        d.price <= pmax
-    );
+  function compareBlock(q, title) {
+    const S = sites(q);
+    const a = (pair, cls = "") => `<a class="site ${cls}" href="${esc(pair[1])}" target="_blank" rel="noopener noreferrer${pair[0] === "Aviasales" ? " sponsored" : ""}">${esc(pair[0])}</a>`;
+    return `<details class="compare">
+      <summary>${title || `Comparer sur ${S.compare.length + S.airlines.length} sites`}</summary>
+      <p class="mini">Même trajet (${esc(q.from)} → ${esc(q.to)}), du ${fmtShort(q.dep)}${q.ret ? ` au ${fmtShort(q.ret)}` : ""}, ${plural(P.pax, "adulte")}${q.nonstop ? ", vols directs" : ""}.</p>
+      <div class="sites">${S.compare.map((p) => a(p)).join("")}</div>
+      <p class="mini">Directement chez les compagnies (dates à ressaisir) :</p>
+      <div class="sites">${S.airlines.map((p) => a(p, "air")).join("")}</div>
+    </details>`;
   }
 
-  function renderMonths() {
+  function legLine(label, d, legDir) {
+    const from = legDir === "back" ? reName(d.re) : frName(d.fr) + (d.fra && d.fra !== d.fr ? ` (${d.fra})` : "");
+    const to = legDir === "back" ? frName(d.fr) : reName(d.re);
+    const h = fmtHour(d.dep);
+    const extra = [airName(d.air), d.dur ? fmtDur(d.dur) : ""].filter(Boolean).join(" · ");
+    return `<div class="leg"><span class="k">${label}</span><div><b>${fmtLong(d.dep)}</b>${h ? ` · ${h}` : ""}<br><span class="m">${esc(from)} → ${esc(to)}${extra ? ` · ${esc(extra)}` : ""}</span> ${stopsTag(d.stops)}</div></div>`;
+  }
+
+  function rtCard(d, opts = {}) {
+    const back = { ...d, dep: d.ret, stops: d.stopsBack ?? d.stops, dur: d.durBack };
+    const btn = d.av
+      ? `<a class="btn" href="${esc(withMarker(d.av))}" target="_blank" rel="noopener noreferrer sponsored">Réserver ce vol à ${eur0.format(d.price)} →</a>`
+      : `<a class="btn" href="${esc(bookLink(d))}" target="_blank" rel="noopener noreferrer">Voir ces dates sur Google Flights →</a>`;
+    return `<article class="card${opts.hero ? " hero" : ""}">
+      ${opts.badge ? `<div class="badge">${opts.badge}</div>` : ""}
+      <div class="top">
+        <div class="when"><b>${fmtShort(d.dep)} → ${fmtShort(d.ret)}</b><span>${d.nights} jours sur place</span></div>
+        <div class="price"><b>${eur0.format(d.price)}</b><small>par pers. · prix repéré</small>${total(d.price)}</div>
+      </div>
+      ${legLine("Aller", d, "out")}
+      ${legLine("Retour", { ...back, re: d.re, fr: d.fr, fra: null }, "back")}
+      ${btn}
+      <div class="row-actions">${compareBlock(queryOf(d))}<button type="button" class="share" data-share="${esc(JSON.stringify({ t: `${fmtShort(d.dep)} → ${fmtShort(d.ret)} · ${eur0.format(d.price)}`, u: d.av ? withMarker(d.av) : bookLink(d) }))}" aria-label="Partager cette option">Partager</button></div>
+    </article>`;
+  }
+
+  function comboCard(c, opts = {}) {
+    const o = c.out, r = c.back;
+    const btn = (d, legDir, label) => d.av
+      ? `<a class="btn half" href="${esc(withMarker(d.av))}" target="_blank" rel="noopener noreferrer sponsored">Réserver ${label} à ${eur0.format(d.price)}</a>`
+      : `<a class="btn half alt" href="${esc(bookLink(d, legDir))}" target="_blank" rel="noopener noreferrer">${cap(label)} sur Google Flights</a>`;
+    return `<article class="card combo${opts.hero ? " hero" : ""}">
+      ${opts.badge ? `<div class="badge">${opts.badge}</div>` : ""}
+      <div class="top">
+        <div class="when"><b>${fmtShort(o.dep)} → ${fmtShort(r.dep)}</b><span>${c.nights} jours sur place · 2 billets</span></div>
+        <div class="price"><b>${eur0.format(c.price)}</b><small>par pers. · ${eur0.format(o.price)} + ${eur0.format(r.price)}</small>${total(c.price)}</div>
+      </div>
+      ${legLine("Aller", o, "out")}
+      ${legLine("Retour", r, "back")}
+      <div class="two">${btn(o, "out", "l'aller")}${btn(r, "back", "le retour")}</div>
+      <p class="mini warn">Deux billets séparés : réservez les deux rapidement, les prix bougent.</p>
+      <div class="row-actions">${compareBlock({ from: o.fr, to: o.re, dep: o.depD, ret: r.depD, nonstop: c.maxStops === 0 }, "Ces dates en A/R sur 12 sites")}</div>
+    </article>`;
+  }
+
+  function renderHero(rts, combos) {
+    const bR = rts[0], bC = combos[0];
+    if (!bR && !bC) {
+      $("hero").innerHTML = `<div class="panel empty"><p><b>Aucun prix repéré</b> pour ces réglages.</p><p class="hint">Essayez ${[P.direct && "de décocher « Vols directs »", P.dest && "« Peu importe » pour l'arrivée", P.origin && "« Toute la France »", P.stay !== "21-40" && "la durée « Souple »", P.win !== "wide" && "la période « Élargie »"].filter(Boolean).join(", ") || "de revenir plus tard : les prix se remplissent au fil des recherches des voyageurs"}.</p></div>`;
+      return;
+    }
+    const useCombo = bC && (!bR || bC.price < bR.price);
+    let note = "";
+    if (useCombo && bR) note = `<p class="saving">${eur0.format((bR.price - bC.price) * P.pax)} d'économie${P.pax > 1 ? ` pour ${P.pax}` : ""} par rapport au meilleur aller-retour (${eur0.format(bR.price)}).</p>`;
+    $("hero").innerHTML = `<h2 class="hero-t">Le meilleur plan trouvé</h2>` +
+      (useCombo ? comboCard(bC, { hero: true, badge: "★ 2 allers simples" }) : rtCard(bR, { hero: true, badge: "★ Aller-retour" })) + note;
+  }
+
+  function renderCalendar(rts, combos) {
+    const w = winRange();
+    const [a] = stayRange();
     const best = {};
-    filter(true).forEach((d) => { if (!(d.month in best) || d.price < best[d.month]) best[d.month] = d.price; });
-    const min = Math.min(...Object.values(best));
-    const chip = (val, title, sub, cls, disabled, extra) =>
-      `<button type="button" class="chip ${cls}" data-m="${val}" ${disabled ? "disabled" : ""} aria-pressed="${prefs.month === val}">
-        <b>${title}</b><span>${sub}</span>${extra ? `<small>${extra}</small>` : ""}</button>`;
-    $("months").innerHTML =
-      chip("", "Tous les mois", "", prefs.month === "" ? "on" : "", false, "") +
-      months.map((m) => {
-        const p = best[m];
-        const y = m.slice(2, 4);
-        if (p == null) return chip(m, `${monthLabel(m)} ${y}`, "—", "", true, "");
-        const isBest = p === min;
-        return chip(m, `${monthLabel(m)} ${y}`, `dès ${eur0.format(p)}`, (prefs.month === m ? "on" : "") + (isBest ? " best" : ""), false, isBest ? "★ le moins cher" : "");
-      }).join("");
+    [...rts, ...combos].forEach((d) => { if (!(d.depD in best) || d.price < best[d.depD]) best[d.depD] = d.price; });
+    const prices = Object.values(best).sort((x, y) => x - y);
+    const q1 = prices[Math.floor(prices.length / 3)] ?? 0, q2 = prices[Math.floor((prices.length * 2) / 3)] ?? 0;
+    const lvl = (p) => (p == null ? 0 : p <= q1 ? 1 : p <= q2 ? 2 : 3);
+    const min = prices[0];
+    // jours de départ possibles : de l'ouverture de la fenêtre jusqu'à (fin - durée mini)
+    const lastDep = new Date(T(w.to) - a * 86400000).toISOString().slice(0, 10);
+    let html = "";
+    let m = w.from.slice(0, 7);
+    while (m <= lastDep.slice(0, 7)) {
+      const first = T(m + "-01");
+      const dim = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 0)).getUTCDate();
+      const offset = (new Date(first).getUTCDay() + 6) % 7; // lundi = 0
+      // cases de la grille (lundi en premier) ; on ne garde que les semaines où l'on peut partir
+      const cells = [];
+      for (let i = 0; i < offset; i++) cells.push({ html: `<span class="c pad"></span>`, ok: false });
+      for (let dd = 1; dd <= dim; dd++) {
+        const ds = `${m}-${String(dd).padStart(2, "0")}`;
+        const p = best[ds];
+        if (ds < w.from || ds > lastDep) { cells.push({ html: `<span class="c off">${dd}</span>`, ok: false }); continue; }
+        cells.push({ ok: true, html: `<button type="button" class="c lv${lvl(p)}${P.date === ds ? " on" : ""}${p === min ? " min" : ""}" data-d="${ds}" ${p == null ? "disabled" : ""}
+          aria-label="${fmtLong(ds)}${p != null ? ", dès " + eur0.format(p) : ", pas de prix"}" aria-pressed="${P.date === ds}">
+          <i>${dd}</i><em>${p != null ? num0.format(p) : "–"}</em></button>` });
+      }
+      let weeks = "";
+      for (let i = 0; i < cells.length; i += 7) {
+        const wk = cells.slice(i, i + 7);
+        if (wk.some((c) => c.ok)) weeks += wk.map((c) => c.html).join("");
+      }
+      const cellsHtml = weeks;
+      html += `<div class="month"><h3>${cap(mName.format(first))}</h3>
+        <div class="grid"><span class="dow">L</span><span class="dow">M</span><span class="dow">M</span><span class="dow">J</span><span class="dow">V</span><span class="dow">S</span><span class="dow">D</span>${cellsHtml}</div></div>`;
+      const nx = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 1));
+      m = nx.toISOString().slice(0, 7);
+    }
+    $("cal").innerHTML = `<div class="months">${html}</div>`;
   }
 
-  function renderList() {
-    const list = filter(false);
-    if (prefs.sort === "date") list.sort((a, b) => (a.dep < b.dep ? -1 : a.dep > b.dep ? 1 : a.price - b.price));
-    else if (prefs.sort === "stay") list.sort((a, b) => (b.nights ?? -1) - (a.nights ?? -1) || a.price - b.price);
-    else if (prefs.sort === "dur") list.sort((a, b) => (a.dur ?? 1e9) - (b.dur ?? 1e9) || a.price - b.price);
-    else list.sort((a, b) => a.price - b.price);
-
-    const nActive = Object.keys(DEFAULTS).filter((k) => !["month", "sort", "origin", "type"].includes(k) && prefs[k] !== DEFAULTS[k]).length;
-    $("filters-n").textContent = nActive ? ` (${nActive} actif${nActive > 1 ? "s" : ""})` : "";
-
-    $("count").textContent = list.length
-      ? `${list.length.toLocaleString("fr-FR")} vol${list.length > 1 ? "s" : ""} trouvé${list.length > 1 ? "s" : ""}`
-      : "";
+  function renderList(rts, combos) {
+    const list = (P.tab === "AS" ? combos : rts).slice().sort(sorter[P.sort] || sorter.price);
+    $("tab-AR").querySelector("span").textContent = rts.length ? `(${num0.format(rts.length)})` : "(0)";
+    $("tab-AS").querySelector("span").textContent = combos.length ? `(${num0.format(combos.length)})` : "(0)";
+    ["AR", "AS"].forEach((t) => { const b = $("tab-" + t); b.setAttribute("aria-selected", P.tab === t); b.classList.toggle("on", P.tab === t); });
+    $("tab-note").textContent = P.tab === "AS"
+      ? "Un billet pour l'aller, un autre pour le retour (compagnies parfois différentes). Souvent moins cher en plein été."
+      : "Un seul billet aller et retour : le plus simple et le plus sûr.";
+    $("list").innerHTML = list.slice(0, shown).map((d) => (d.type === "COMBO" ? comboCard(d) : rtCard(d))).join("");
+    const other = P.tab === "AS" ? rts.length : combos.length;
     $("empty").hidden = list.length > 0;
-
-    $("list").innerHTML = list.slice(0, shown).map((d, i) => {
-      const stops = d.stops == null ? "" : d.maxStops === 0 ? "Vol direct" : `${d.maxStops} escale${d.maxStops > 1 ? "s" : ""}`;
-      const cls = d.maxStops === 0 ? "" : d.maxStops === 1 ? "s1" : "s2";
-      const air = (meta.airlines && meta.airlines[d.air]) || d.air || "";
-      const isBest = i === 0 && prefs.sort === "price";
-      const L = links(d);
-      const dep = fmtHour(d.dep);
-      const ret = fmtHour(d.ret);
-      const facts = [
-        `<li><span class="k">Aller :</span> ${fmtDate(d.dep)}${dep ? ` à ${dep}` : ""}</li>`,
-        d.type === "AR" && d.ret ? `<li><span class="k">Retour :</span> ${fmtDate(d.ret)}${ret ? ` à ${ret}` : ""}</li>` : "",
-        d.nights != null ? `<li><span class="k">Séjour :</span> ${d.nights} jour${d.nights > 1 ? "s" : ""} sur place</li>` : "",
-        air || d.dur ? `<li><span class="k">${air ? "Compagnie :" : "Durée :"}</span> ${air}${air && d.dur ? " · " : ""}${d.dur ? `${fmtDur(d.dur)} de trajet` : ""}</li>` : "",
-      ].join("");
-      return `<article class="card${isBest ? " best" : ""}">
-        ${isBest ? '<div class="ribbon">★ Le moins cher</div>' : ""}
-        <div class="top">
-          <div><div class="dest">${meta.destinations[d.d] || d.d}</div><div class="from">depuis ${meta.origins[d.o] || d.o}${d.oa && d.oa !== d.o ? ` (${d.oa})` : ""}</div></div>
-          <div class="price"><b>${eur.format(d.price)}</b><small>${d.type === "AS" ? "aller simple" : "aller-retour"} · prix repéré</small></div>
-        </div>
-        <ul class="facts">${facts}</ul>
-        ${stops ? `<span class="tag ${cls}">${stops}</span>` : ""}
-        ${L.exact
-          ? `<a class="go" href="${L.av}" target="_blank" rel="noopener noreferrer sponsored">Voir ce vol et son prix actuel →</a>`
-          : `<a class="go" href="${L.gf}" target="_blank" rel="noopener noreferrer">Voir le prix actuel sur Google Flights →</a>`}
-        <p class="note">Prix issu de recherches récentes sur Aviasales (collecté ${ago}) : le tarif en direct peut être plus élevé ou plus bas.</p>
-        <div class="alts"><span>Ou comparer sur :</span>
-          ${L.exact ? `<a href="${L.gf}" target="_blank" rel="noopener noreferrer">Google Flights</a>` : `<a href="${L.av}" target="_blank" rel="noopener noreferrer sponsored">Aviasales</a>`}
-          <a href="${L.sky}" target="_blank" rel="noopener noreferrer">Skyscanner</a>
-          <a href="${L.kay}" target="_blank" rel="noopener noreferrer">Kayak</a>
-        </div>
-      </article>`;
-    }).join("");
+    $("empty").innerHTML = `<p>Aucune option ${P.tab === "AS" ? "en 2 allers simples" : "aller-retour"} avec ces réglages.</p>` +
+      (other ? `<button type="button" class="btn ghost" data-tab="${P.tab === "AS" ? "AR" : "AS"}">Voir les ${plural(other, "option")} ${P.tab === "AS" ? "aller-retour" : "en 2 allers simples"}</button>` : "");
     $("more-btn").hidden = list.length <= shown;
+    $("day-filter").hidden = !P.date;
+    $("day-filter").innerHTML = P.date ? `Départ le <b>${fmtLong(P.date)}</b> <button type="button" id="clear-day" class="x">Tous les jours ✕</button>` : "";
   }
 
-  const save = () => store.set("prefs-reunion", JSON.stringify(Object.fromEntries(Object.entries(prefs).filter(([k]) => !TRANSIENT.includes(k)))));
-  const refresh = () => { shown = PAGE; save(); renderMonths(); renderList(); };
+  function syncControls() {
+    $("f-origin").value = P.origin;
+    $("pax").textContent = P.pax;
+    $("pax-minus").disabled = P.pax <= 1;
+    $("pax-plus").disabled = P.pax >= 6;
+    $("f-direct").checked = !!P.direct;
+    $("f-sort").value = P.sort;
+    document.querySelectorAll(".seg").forEach((g) => g.querySelectorAll("button").forEach((b) => {
+      const on = String(P[g.dataset.pref]) === b.dataset.v;
+      b.setAttribute("aria-checked", on);
+      b.classList.toggle("on", on);
+    }));
+  }
 
-  Object.entries(fields).forEach(([k, id]) =>
-    $(id).addEventListener("input", () => { prefs[k] = $(id).value; refresh(); })
-  );
-  $("months").addEventListener("click", (e) => {
-    const b = e.target.closest(".chip");
-    if (!b || b.disabled) return;
-    prefs.month = b.dataset.m;
-    refresh();
-    $("count").scrollIntoView({ behavior: "smooth", block: "start" });
+  function render() {
+    syncControls();
+    const rtsAll = rtList(true), combosAll = comboList(true);
+    renderHero(rtsAll.slice().sort(sorter.price), combosAll.slice().sort(sorter.price));
+    renderCalendar(rtsAll, combosAll);
+    renderList(P.date ? rtList(false) : rtsAll, P.date ? comboList(false) : combosAll);
+  }
+  const update = (patch) => { Object.assign(P, patch); shown = PAGE; save(); render(); };
+
+  // ---------- interactions ----------
+  $("f-origin").addEventListener("change", (e) => update({ origin: e.target.value }));
+  $("f-direct").addEventListener("change", (e) => update({ direct: e.target.checked }));
+  $("f-sort").addEventListener("change", (e) => update({ sort: e.target.value }));
+  $("pax-minus").onclick = () => update({ pax: Math.max(1, P.pax - 1) });
+  $("pax-plus").onclick = () => update({ pax: Math.min(6, P.pax + 1) });
+  document.querySelectorAll(".seg").forEach((g) => g.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (b) update({ [g.dataset.pref]: b.dataset.v, date: "" });
+  }));
+  $("cal").addEventListener("click", (e) => {
+    const b = e.target.closest("button.c");
+    if (!b) return;
+    update({ date: P.date === b.dataset.d ? "" : b.dataset.d });
+    $("t-list").scrollIntoView({ behavior: "smooth", block: "start" });
   });
-  const reset = () => { prefs = { ...DEFAULTS }; syncInputs(); refresh(); };
-  $("reset").onclick = reset;
-  $("reset2").onclick = reset;
-  $("more-btn").onclick = () => { shown += PAGE; renderList(); };
+  document.addEventListener("click", async (e) => {
+    const t = e.target.closest("[data-tab]");
+    if (t) return update({ tab: t.dataset.tab });
+    if (e.target.id === "clear-day") return update({ date: "" });
+    const s = e.target.closest(".share");
+    if (s) {
+      const { t: text, u } = JSON.parse(s.dataset.share);
+      const msg = `La Réunion ${text} (par pers., prix repéré)`;
+      try {
+        if (navigator.share) await navigator.share({ title: "Un mois à La Réunion", text: msg, url: u });
+        else { await navigator.clipboard.writeText(`${msg}\n${u}`); toast("Lien copié"); }
+      } catch { /* partage annulé */ }
+    }
+  });
+  $("more-btn").onclick = () => { shown += PAGE; render(); };
+  let toastT;
+  function toast(m) { const el = $("toast"); el.textContent = m; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => (el.hidden = true), 2200); }
 
   $("foot").textContent =
-    `Prix mis à jour ${ago} (le site se met à jour tout seul toutes les 4 heures). ` +
-    `Les prix sont des tarifs repérés récemment (cache Aviasales), pas des prix en direct : le tarif définitif s'affiche sur le site de réservation, où vous payez directement.`;
+    `${num0.format(all.length)} prix repérés pour l'été ${Y}, mis à jour ${ago} (toutes les 4 heures). ` +
+    `Ce sont des tarifs vus récemment (cache Aviasales), pas des prix en direct : le prix définitif s'affiche sur le site où vous réservez.`;
 
-  refresh();
+  render();
 })();

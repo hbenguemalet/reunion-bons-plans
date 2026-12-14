@@ -19,8 +19,29 @@ export const DESTINATIONS = {
   ZSE: "Saint-Pierre",
 };
 
-// Combien de mois à l'avance (≈ 1 an et demi)
-export const MONTHS_AHEAD = 18;
+// ---- Le voyage visé : ≈ 30 jours sur place, en juillet-août ----
+// L'année est choisie toute seule : le prochain été qui n'a pas encore commencé.
+export const TRIP_NIGHTS = 30;
+export function tripYear(now = new Date()) {
+  const y = now.getUTCFullYear();
+  return now < new Date(Date.UTC(y, 6, 1)) ? y : y + 1; // après le 1er juillet → été suivant
+}
+// Fenêtre collectée (plus large que juillet-août pour pouvoir « élargir » sur le site)
+export function tripWindow(year = tripYear()) {
+  return {
+    year,
+    nights: TRIP_NIGHTS,
+    // ce que le site montre par défaut : départ et retour en juillet-août
+    core: { from: `${year}-07-01`, to: `${year}-08-31` },
+    // ce qui est collecté : de mi-juin à mi-septembre
+    wide: { from: `${year}-06-15`, to: `${year}-09-15` },
+    depMonths: [`${year}-06`, `${year}-07`, `${year}-08`],
+    retMonths: [`${year}-07`, `${year}-08`, `${year}-09`],
+    retLimit: `${year}-09-30`,
+    minNights: 20,
+    maxNights: 45,
+  };
+}
 
 export const AIRLINES = {
   AF: "Air France",
