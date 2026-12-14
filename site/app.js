@@ -227,7 +227,14 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
   function renderHero(rts, combos) {
     const bR = rts[0], bC = combos[0];
     if (!bR && !bC) {
-      $("hero").innerHTML = `<div class="panel empty"><p><b>Aucun prix repéré</b> pour ces réglages.</p><p class="hint">Essayez ${[P.direct && "de décocher « Vols directs »", P.dest && "« Peu importe » pour l'arrivée", P.origin && "« Toute la France »", P.stay !== "21-40" && "la durée « Souple »", P.win !== "wide" && "la période « Élargie »"].filter(Boolean).join(", ") || "de revenir plus tard : les prix se remplissent au fil des recherches des voyageurs"}.</p></div>`;
+      // combien d'options si on assouplit tout (sauf la ville de départ) ?
+      const keep = { ...P };
+      Object.assign(P, { stay: "21-40", win: "wide", direct: false, dest: "", date: "" });
+      const nRelax = rtList(true).length + comboList(true).length;
+      Object.assign(P, keep);
+      const relax = nRelax && (P.stay !== "21-40" || P.win !== "wide" || P.direct || P.dest)
+        ? `<button type="button" class="btn" id="relax">Voir les ${plural(nRelax, "option")} en assouplissant les réglages</button>` : "";
+      $("hero").innerHTML = `<div class="panel empty"><p><b>Aucun prix repéré</b> pour ces réglages.</p>${relax}<p class="hint">Essayez ${[P.direct && "de décocher « Vols directs »", P.dest && "« Peu importe » pour l'arrivée", P.origin && "« Toute la France »", P.stay !== "21-40" && "la durée « Souple »", P.win !== "wide" && "la période « Élargie »"].filter(Boolean).join(", ") || "de revenir plus tard : les prix se remplissent au fil des recherches des voyageurs"}.</p></div>`;
       return;
     }
     const useCombo = bC && (!bR || bC.price < bR.price);
@@ -340,6 +347,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
     const t = e.target.closest("[data-tab]");
     if (t) return update({ tab: t.dataset.tab });
     if (e.target.id === "clear-day") return update({ date: "" });
+    if (e.target.id === "relax") return update({ stay: "21-40", win: "wide", direct: false, dest: "", date: "" });
     const s = e.target.closest(".share");
     if (s) {
       const { t: text, u } = JSON.parse(s.dataset.share);
