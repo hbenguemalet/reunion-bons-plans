@@ -1,7 +1,7 @@
 // Génère des données FICTIVES pour développer l'interface sans token.
 // Le fichier produit contient meta.demo = true : le site affiche un bandeau d'avertissement.
 import { writeFile, mkdir } from "node:fs/promises";
-import { ORIGINS, DESTINATIONS, AIRLINES, tripWindow } from "./config.mjs";
+import { ORIGINS, DESTINATIONS, AIRLINES, REFERENCE_PRICES, tripWindow } from "./config.mjs";
 
 let seed = 42;
 const rnd = () => ((seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296);
@@ -60,7 +60,7 @@ await mkdir("site/data", { recursive: true });
 await writeFile(
   "site/data/deals.json",
   JSON.stringify({
-    meta: { generatedAt: new Date(Date.now() - 2 * 3600000).toISOString(), demo: true, source: "DONNÉES FICTIVES", trip: win, origins: ORIGINS, destinations: DESTINATIONS, airlines: AIRLINES },
+    meta: { generatedAt: new Date(Date.now() - 2 * 3600000).toISOString(), demo: true, source: "DONNÉES FICTIVES", trip: win, reference: REFERENCE_PRICES, origins: ORIGINS, destinations: DESTINATIONS, airlines: AIRLINES },
     deals,
   })
 );

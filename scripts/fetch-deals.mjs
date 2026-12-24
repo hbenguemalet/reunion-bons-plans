@@ -11,7 +11,7 @@
 // Usage : TRAVELPAYOUTS_TOKEN=xxx node scripts/fetch-deals.mjs
 import { writeFile, mkdir } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
-import { ORIGINS, DESTINATIONS, AIRLINES, tripWindow, tripYear } from "./config.mjs";
+import { ORIGINS, DESTINATIONS, AIRLINES, REFERENCE_PRICES, tripWindow, tripYear } from "./config.mjs";
 
 const API = "https://api.travelpayouts.com";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -199,10 +199,13 @@ if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
   }
   const { win, unique, stats, failed, requests } = await collect({ token: TOKEN, marker: MARKER });
   console.log("Offres gardées par source :", JSON.stringify(stats));
-  if (failed > requests / 2 || unique.length === 0) {
-    console.error(`Trop d'échecs (${failed}/${requests}) ou aucune offre — on n'écrase pas les données.`);
+  if (failed > requests / 2) {
+    console.error(`Trop d'échecs (${failed}/${requests}) — on n'écrase pas les données.`);
     process.exit(1);
   }
+  // Aucune offre avec des requêtes réussies = situation normale loin du départ : on publie quand même
+  // (le site montre alors les prix indicatifs et la recherche sur 12 sites, pas d'anciens prix périmés).
+  if (unique.length === 0) console.warn("Aucune offre repérée pour cet été : le site affichera les prix indicatifs.");
   const out = {
     meta: {
       generatedAt: new Date().toISOString(),
@@ -210,6 +213,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
       marker: MARKER,
       source: "Travelpayouts / Aviasales (prix en cache, collectés auprès des recherches récentes)",
       trip: win,
+      reference: REFERENCE_PRICES,
       origins: ORIGINS,
       destinations: DESTINATIONS,
       airlines: AIRLINES,

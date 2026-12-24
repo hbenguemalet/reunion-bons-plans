@@ -131,14 +131,18 @@ select {
 
 /* ---- recherche du jour ---- */
 .live { border: 2px solid var(--accent); }
-.trip { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; margin: 4px 0 6px; }
-.trip > div { display: flex; flex-direction: column; }
-.trip .k { color: var(--muted); font-size: 13px; font-weight: 700; }
-.trip b { font-size: 16px; }
-.trip small { font-size: 12.5px; }
-.trip .nights { grid-column: 1 / -1; flex-direction: row; align-items: center; justify-content: space-between; }
-.stepper.sm { height: 44px; }
-.stepper.sm output { min-width: 56px; font-size: 16px; }
+.trip { display: grid; grid-template-columns: 1fr auto; gap: 12px; }
+.trip .field { margin-bottom: 8px; }
+input[type=date] { width: 100%; min-width: 0; height: 48px; background: var(--card); border: 1.5px solid var(--line); border-radius: 12px; padding: 0 12px; font-weight: 600; }
+.stepper output { white-space: nowrap; }
+.recap { margin: 0 0 10px; }
+.recap .m { color: var(--muted); font-size: 14px; }
+.tag.ind { background: var(--sun-soft); color: var(--sun-ink); }
+.ref { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ref > div { background: var(--soft); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; }
+.ref .k, .ref small { color: var(--muted); font-size: 14px; }
+.ref b { font-size: 24px; line-height: 1.2; }
+.mini a { color: var(--accent); }
 .sites.big .site { min-height: 50px; background: var(--accent-soft); border-color: transparent; }
 .c.lv0 { cursor: pointer; }
 
