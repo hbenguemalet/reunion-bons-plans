@@ -234,9 +234,16 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
       const nRelax = rtList(true).length + comboList(true).length;
       Object.assign(P, keep);
       const relax = nRelax && (P.stay !== "21-40" || P.win !== "wide" || P.direct || P.dest)
-        ? `<button type="button" class="btn" id="relax">Voir les ${plural(nRelax, "option")} en assouplissant les réglages</button>` : "";
-      $("hero").innerHTML = `<div class="panel empty"><p><b>Aucun prix repéré</b> pour ces réglages : peu de voyageurs ont déjà cherché ces dates.</p>
-        <button type="button" class="btn" id="go-live">Voir les prix du jour sur 12 sites ↓</button>${relax.replace('class="btn"', 'class="btn ghost"')}<p class="hint">Essayez ${[P.direct && "de décocher « Vols directs »", P.dest && "« Peu importe » pour l'arrivée", P.origin && "« Toute la France »", P.stay !== "21-40" && "la durée « Souple »", P.win !== "wide" && "la période « Élargie »"].filter(Boolean).join(", ") || "de revenir plus tard : les prix se remplissent au fil des recherches des voyageurs"}.</p></div>`;
+        ? `<button type="button" class="btn ghost" id="relax">Voir les ${plural(nRelax, "option")} en assouplissant les réglages</button>` : "";
+      // un aller (ou un retour) simple isolé ne fait pas un voyage, mais il donne une idée du prix
+      const w = winRange();
+      const singles = [...OUT, ...BACK].filter((d) => okCommon(d) && d.depD >= w.from && d.depD <= w.to).sort(sorter.price).slice(0, 3);
+      const one = singles.length ? `<p class="mini">Repéré en aller simple : ${singles.map((d) => {
+        const back = d.dir === "back";
+        return `${fmtShort(d.dep)}, ${esc(back ? reName(d.re) : frName(d.fr))} → ${esc(back ? frName(d.fr) : reName(d.re))}, <b>${eur0.format(d.price)}</b> par pers.`;
+      }).join(" · ")}</p>` : "";
+      $("hero").innerHTML = `<div class="panel empty"><p><b>Aucun voyage complet repéré</b> pour ces réglages.</p>
+        <p class="hint">Cela ne veut pas dire qu'il n'y a pas de billets : la recherche sur 12 sites, en haut de page, montre ceux en vente.</p>${one}${relax}</div>`;
       return;
     }
     const useCombo = bC && (!bR || bC.price < bR.price);
@@ -270,7 +277,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
         const ds = `${m}-${String(dd).padStart(2, "0")}`;
         const p = best[ds];
         if (ds < w.from || ds > lastDep) { cells.push({ html: `<span class="c off">${dd}</span>`, ok: false }); continue; }
-        cells.push({ ok: true, html: `<button type="button" class="c lv${lvl(p)}${P.date === ds ? " on" : ""}${p === min ? " min" : ""}" data-d="${ds}"
+        cells.push({ ok: true, html: `<button type="button" class="c lv${lvl(p)}${P.date === ds ? " on" : ""}${p != null && p === min ? " min" : ""}" data-d="${ds}"
           aria-label="${fmtLong(ds)}${p != null ? ", dès " + eur0.format(p) : ", pas de prix repéré"}" aria-pressed="${P.date === ds}">
           <i>${dd}</i><em>${p != null ? num0.format(p) : "–"}</em></button>` });
       }
@@ -296,33 +303,39 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
     return new Date(t).toISOString().slice(0, 10);
   }
   function renderLive(best) {
-    const chosen = !!P.date;
-    const dep = P.date || firstSaturday(winRange().from);
+    const w = winRange();
+    const dep = P.date || firstSaturday(w.from);
     const ret = new Date(T(dep) + P.n * 86400000).toISOString().slice(0, 10);
     const from = P.origin || "PAR", to = P.dest || "RUN";
-    const q = { from, to, dep, ret, nonstop: !!P.direct };
-    const S = sites(q);
+    const S = sites({ from, to, dep, ret, nonstop: !!P.direct });
     const a = (pair, cls = "") => `<a class="site ${cls}" href="${esc(pair[1])}" target="_blank" rel="noopener noreferrer${pair[0] === "Aviasales" ? " sponsored" : ""}">${esc(pair[0])}</a>`;
     const p = best[dep];
-    const late = ret > winRange().to;
-    $("live").innerHTML = `
-      <h2 id="t-live">Prix du jour sur 12 sites</h2>
-      <p class="hint">${chosen ? "Vos dates" : "Exemple de dates : touchez un jour du calendrier pour changer"}. Les vrais prix du jour s'affichent sur chaque site.</p>
-      <div class="trip">
-        <div><span class="k">Aller</span><b>${fmtLong(dep)}</b></div>
-        <div><span class="k">Retour</span><b>${fmtLong(ret)}</b>${late ? `<small class="warn">après la période choisie</small>` : ""}</div>
-        <div class="nights"><span class="k">Sur place</span>
-          <div class="stepper sm" role="group" aria-label="Nombre de jours sur place">
-            <button type="button" id="n-minus" aria-label="Un jour de moins" ${P.n <= 7 ? "disabled" : ""}>−</button>
-            <output>${P.n} j</output>
-            <button type="button" id="n-plus" aria-label="Un jour de plus" ${P.n >= 60 ? "disabled" : ""}>+</button>
-          </div></div>
-      </div>
-      <p class="mini">${esc(frName(from))} → ${esc(reName(to))} · ${plural(P.pax, "adulte")}${P.direct ? " · vols directs" : ""}${p != null ? ` · <b>prix repéré dès ${eur0.format(p)}</b>` : ""}</p>
+    const input = $("live-date");
+    input.min = w.from;
+    input.max = w.to;
+    if (input.value !== dep) input.value = dep;
+    $("live-n").textContent = `${P.n} j`;
+    $("n-minus").disabled = P.n <= 7;
+    $("n-plus").disabled = P.n >= 60;
+    $("live-out").innerHTML = `
+      <p class="recap"><b>${fmtLong(dep)} → ${fmtLong(ret)}</b>${ret > w.to ? ` <span class="warn">(retour après la période choisie)</span>` : ""}<br>
+        <span class="m">${esc(frName(from))} → ${esc(reName(to))} · ${plural(P.pax, "adulte")}${P.direct ? " · vols directs" : ""} · à changer dans les réglages</span>${p != null ? `<br><b>Prix repéré dès ${eur0.format(p)}</b>` : ""}</p>
       <div class="sites big">${S.compare.map((x) => a(x)).join("")}</div>
       <p class="mini">Directement chez les compagnies (dates à ressaisir) :</p>
-      <div class="sites">${S.airlines.map((x) => a(x, "air")).join("")}</div>` +
-      (P.origin ? "" : `<p class="mini">Départ de Paris par défaut : choisissez une autre ville en haut de page.</p>`);
+      <div class="sites">${S.airlines.map((x) => a(x, "air")).join("")}</div>`;
+  }
+
+  // ---------- prix moyens indicatifs ----------
+  function renderRef() {
+    const R = meta.reference;
+    const rows = Object.entries((R && R.months) || {});
+    $("ref").hidden = !rows.length;
+    if (!rows.length) return;
+    const seen = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(T(R.seen));
+    const month = (m) => cap(new Intl.DateTimeFormat("fr-FR", { month: "long", timeZone: "UTC" }).format(T(`${Y}-${m}-01`)));
+    $("ref").innerHTML = `<h2 id="t-ref">Budget à prévoir <span class="tag ind">indicatif</span></h2>
+      <div class="ref">${rows.map(([m, v]) => `<div><span class="k">${month(m)}</span><b>≈ ${eur0.format(v)}</b><small>par pers.</small>${P.pax > 1 ? `<span class="tot">≈ ${eur0.format(v * P.pax)} pour ${P.pax}</span>` : ""}</div>`).join("")}</div>
+      <p class="mini">Prix moyen d'un aller-retour depuis ${esc(R.from)}, toutes durées de séjour, sur 12 mois passés (<a href="${esc(R.url)}" target="_blank" rel="noopener noreferrer">${esc(R.source)}</a>, relevé le ${seen}). Ce n'est pas un tarif de l'été ${Y}.</p>`;
   }
 
   function renderList(rts, combos) {
@@ -331,7 +344,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
     $("tab-AS").querySelector("span").textContent = combos.length ? `(${num0.format(combos.length)})` : "(0)";
     ["AR", "AS"].forEach((t) => { const b = $("tab-" + t); b.setAttribute("aria-selected", P.tab === t); b.classList.toggle("on", P.tab === t); });
     $("tab-note").textContent = P.tab === "AS"
-      ? "Un billet pour l'aller, un autre pour le retour (compagnies parfois différentes). Souvent moins cher en plein été."
+      ? "Un billet pour l'aller, un autre pour le retour (compagnies parfois différentes). Parfois moins cher."
       : "Un seul billet aller et retour : le plus simple et le plus sûr.";
     $("list").innerHTML = list.slice(0, shown).map((d) => (d.type === "COMBO" ? comboCard(d) : rtCard(d))).join("");
     const other = P.tab === "AS" ? rts.length : combos.length;
@@ -362,7 +375,12 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
     syncControls();
     const rtsAll = rtList(true), combosAll = comboList(true);
     renderHero(rtsAll.slice().sort(sorter.price), combosAll.slice().sort(sorter.price));
-    renderLive(renderCalendar(rtsAll, combosAll));
+    const best = renderCalendar(rtsAll, combosAll);
+    renderLive(best);
+    renderRef();
+    // sans aucun prix repéré, la légende et la liste n'apportent rien
+    $("legend").hidden = !Object.keys(best).length;
+    $("list-sec").hidden = !rtsAll.length && !combosAll.length;
     renderList(P.date ? rtList(false) : rtsAll, P.date ? comboList(false) : combosAll);
   }
   const update = (patch) => { Object.assign(P, patch); shown = PAGE; save(); render(); };
@@ -371,6 +389,12 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
   $("f-origin").addEventListener("change", (e) => update({ origin: e.target.value }));
   $("f-direct").addEventListener("change", (e) => update({ direct: e.target.checked }));
   $("f-sort").addEventListener("change", (e) => update({ sort: e.target.value }));
+  $("n-minus").onclick = () => update({ n: Math.max(7, P.n - 1) });
+  $("n-plus").onclick = () => update({ n: Math.min(60, P.n + 1) });
+  $("live-date").addEventListener("change", (e) => {
+    const v = e.target.value, w = winRange();
+    if (v >= w.from && v <= w.to) update({ date: v });
+  });
   $("pax-minus").onclick = () => update({ pax: Math.max(1, P.pax - 1) });
   $("pax-plus").onclick = () => update({ pax: Math.min(6, P.pax + 1) });
   document.querySelectorAll(".seg").forEach((g) => g.addEventListener("click", (e) => {
@@ -387,9 +411,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
     const t = e.target.closest("[data-tab]");
     if (t) return update({ tab: t.dataset.tab });
     if (e.target.id === "clear-day") return update({ date: "" });
-    if (e.target.closest("#n-minus")) return update({ n: Math.max(7, P.n - 1) });
-    if (e.target.closest("#n-plus")) return update({ n: Math.min(60, P.n + 1) });
-    if (e.target.id === "go-live") return $("live").scrollIntoView({ behavior: "smooth", block: "start" });
+
     if (e.target.id === "relax") return update({ stay: "21-40", win: "wide", direct: false, dest: "", date: "" });
     const s = e.target.closest(".share");
     if (s) {
@@ -406,7 +428,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
   function toast(m) { const el = $("toast"); el.textContent = m; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => (el.hidden = true), 2200); }
 
   $("foot").textContent =
-    `${num0.format(all.length)} prix repérés pour l'été ${Y}, mis à jour ${ago} (toutes les 4 heures). ` +
+    `${all.length ? `${num0.format(all.length)} prix repéré${all.length > 1 ? "s" : ""}` : "Aucun prix repéré"} pour l'été ${Y}, mis à jour ${ago} (toutes les 4 heures). ` +
     `Ce sont des tarifs vus récemment (cache Aviasales), pas des prix en direct : le prix définitif s'affiche sur le site où vous réservez.`;
 
   render();

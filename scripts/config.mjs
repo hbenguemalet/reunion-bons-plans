@@ -19,6 +19,17 @@ export const DESTINATIONS = {
   ZSE: "Saint-Pierre",
 };
 
+// Prix moyens INDICATIFS, relevés à la main (affichés même quand aucun prix n'est repéré).
+// Moyenne Kayak d'un aller-retour Paris → La Réunion sur les 12 mois précédant le relevé :
+// ce ne sont pas des tarifs de l'été visé. Mettre à jour « seen » en même temps que les prix.
+export const REFERENCE_PRICES = {
+  source: "Kayak",
+  url: "https://www.kayak.fr/vols/Paris-PAR/Reunion-RE0",
+  from: "Paris",
+  seen: "2026-12-24",
+  months: { "07": 1068, "08": 1155 },
+};
+
 // ---- Le voyage visé : ≈ 30 jours sur place, en juillet-août ----
 // L'année est choisie toute seule : le prochain été qui n'a pas encore commencé.
 export const TRIP_NIGHTS = 30;

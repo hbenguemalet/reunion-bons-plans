@@ -24,6 +24,26 @@
 
   <div id="demo" class="banner" hidden>⚠️ Données de démonstration : ces prix sont fictifs, ne pas réserver.</div>
 
+  <!-- Recherche sur 12 sites, tout en haut : les vrais prix du jour -->
+  <section id="live" class="panel live" aria-labelledby="t-live">
+    <h2 id="t-live">Prix du jour sur 12 sites</h2>
+    <p class="hint">Choisissez votre départ, puis un site : les prix réels s'affichent chez lui.</p>
+    <div class="trip">
+      <label class="field">Départ le
+        <input type="date" id="live-date">
+      </label>
+      <div class="field">
+        <span id="l-n">Sur place</span>
+        <div class="stepper" role="group" aria-labelledby="l-n">
+          <button type="button" id="n-minus" aria-label="Un jour de moins">−</button>
+          <output id="live-n" aria-live="polite"></output>
+          <button type="button" id="n-plus" aria-label="Un jour de plus">+</button>
+        </div>
+      </div>
+    </div>
+    <div id="live-out"></div>
+  </section>
+
   <div class="layout">
   <!-- Réglages du voyage : tout est visible, rien de caché -->
   <aside class="side">
@@ -80,19 +100,19 @@
   <!-- Le meilleur plan trouvé, tout de suite -->
   <section id="hero" aria-live="polite"></section>
 
+  <!-- Prix moyens indicatifs : toujours visibles, même sans prix repéré -->
+  <section id="ref" class="panel" aria-labelledby="t-ref" hidden></section>
+
   <!-- Calendrier : quel jour partir -->
   <section class="panel" aria-labelledby="t-cal">
     <h2 id="t-cal">Quel jour partir&nbsp;?</h2>
-    <p class="hint">Prix repéré le plus bas par personne selon le jour de départ. Touchez n'importe quel jour, même sans prix : les 12 sites s'ouvrent à ces dates.</p>
+    <p class="hint">Prix repéré le plus bas par personne selon le jour de départ. Touchez n'importe quel jour, même sans prix : la recherche sur 12 sites en haut de page passe à cette date.</p>
     <div id="cal"></div>
-    <div class="legend" aria-hidden="true"><span class="l1"></span>moins cher <span class="l2"></span>moyen <span class="l3"></span>plus cher <span class="l0"></span>pas de prix repéré</div>
+    <div class="legend" id="legend" aria-hidden="true"><span class="l1"></span>moins cher <span class="l2"></span>moyen <span class="l3"></span>plus cher <span class="l0"></span>pas de prix repéré</div>
   </section>
 
-  <!-- Recherche en direct sur 12 sites pour le jour choisi -->
-  <section id="live" class="panel live" aria-labelledby="t-live"></section>
-
   <!-- Toutes les options -->
-  <section aria-labelledby="t-list">
+  <section id="list-sec" aria-labelledby="t-list">
     <div class="list-head">
       <h2 id="t-list">Prix repérés</h2>
       <label class="sort"><span class="sr">Classer par</span>
@@ -118,6 +138,7 @@
     <summary>Comment lire ces prix&nbsp;?</summary>
     <ul>
       <li><b>« Prix repéré »</b> : tarif trouvé récemment par des voyageurs sur Aviasales (cache), pas un prix en direct. Le prix définitif s'affiche sur le site de réservation.</li>
+      <li><b>« Indicatif »</b> : prix moyen constaté sur les 12 mois passés, pour situer le budget. Ce n'est pas un tarif de l'été visé.</li>
       <li><b>Comparer sur 12 sites</b> : chaque option ouvre les mêmes dates sur Google Flights, Skyscanner, Kayak, Momondo, Aviasales, Opodo, eDreams et Expedia, plus les sites d'Air Austral, Corsair, French Bee et Air France (sur ces 4, les dates sont à ressaisir).</li>
       <li><b>2 allers simples</b> : deux billets séparés, parfois moins chers. Mais si le premier vol est annulé, la compagnie du second n'a aucune obligation envers vous.</li>
       <li><b>Prix par personne</b>, bagage en soute pas toujours inclus. Le total est calculé pour le nombre de voyageurs choisi.</li>

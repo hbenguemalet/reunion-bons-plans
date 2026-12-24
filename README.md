@@ -5,9 +5,10 @@ Site statique centré sur **un seul voyage** : environ **30 jours sur place en j
 - **Le meilleur plan trouvé** en haut de page, avec le prix par personne et le total pour le nombre de voyageurs (2 par défaut).
 - **Calendrier des prix** : pour chaque jour de départ, le prix le plus bas pour la durée choisie (vert = moins cher). Un appui sur un jour filtre la liste.
 - **Aller-retour** ou **2 allers simples combinés** (un billet pour l'aller, un autre pour le retour, parfois moins cher en plein été).
-- **Prix du jour sur 12 sites pour n'importe quel jour** : toucher un jour du calendrier (même sans prix repéré) ouvre les 12 sites à ces dates, retour à 30 jours (réglable).
+- **Prix du jour sur 12 sites pour n'importe quel jour** : toucher un jour du calendrier (même sans prix repéré) règle la recherche, en haut de page, sur ces dates, retour à 30 jours (réglable).
 - **Comparaison sur 12 sites** pour chaque option, mêmes dates et même nombre de voyageurs : Google Flights, Skyscanner, Kayak, Momondo, Aviasales, Opodo, eDreams, Expedia, plus Air Austral, Corsair, French Bee et Air France (dates à ressaisir sur ces 4).
 - Réglages toujours visibles : ville de départ, voyageurs, durée (30 j pile / ≈ 30 j / souple), période (juillet-août ou élargie de mi-juin à fin septembre), arrivée, vols directs.
+- **Budget indicatif** pour juillet et août (moyennes Kayak relevées à la main, `REFERENCE_PRICES` dans `scripts/config.mjs`), affiché même quand aucun prix n'est repéré.
 - Données rafraîchies **toutes les 4 heures** par GitHub Actions, puis déployées sur GitHub Pages.
 
 ## Mise en route
@@ -42,7 +43,7 @@ Le journal du workflow affiche le nombre d'offres brutes et gardées par source.
 ## Pourquoi ces choix
 - **Un seul voyage (≈ 30 j, juillet-août)** : c'est le voyage voulu ; tout le reste a été retiré pour aller droit au but.
 - **Calendrier des prix** : en été, le jour de départ change le prix de plusieurs centaines d'euros ; le voir d'un coup d'œil vaut mieux qu'une liste.
-- **2 allers simples** : en haute saison, combiner deux compagnies (ex. aller Corsair, retour French Bee) est souvent moins cher ; l'avertissement rappelle le risque de deux billets séparés.
+- **2 allers simples** : en haute saison, combiner deux compagnies (ex. aller Corsair, retour French Bee) peut être moins cher ; l'avertissement rappelle le risque de deux billets séparés.
 - **12 sites** : le cache Aviasales ne voit pas tout ; chaque option s'ouvre en un geste sur les autres comparateurs et chez les compagnies qui desservent La Réunion en direct.
 - **Total pour 2** : voyage en amoureux, le budget réel est le prix × 2.
 - **Prix « repérés »** avec leur âge : transparence sur la fraîcheur des prix.
